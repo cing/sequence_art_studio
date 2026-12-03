@@ -7,10 +7,13 @@ import {
   JUKEBOX_SCENES,
   applyJukeboxScene,
   buildDrumPattern,
+  computeBridgeMix,
   deriveSequencePalette,
   euclideanRhythm,
   generateRemixScene,
+  getEffectiveMoodBpm,
   getScaleChordFrequencies,
+  interpolateBpmStep,
   pickNextIndex,
   pickNextMood,
   shouldPlayMelodyStep,
@@ -164,5 +167,37 @@ describe('sonification & jukebox engine', () => {
 
     expect(seenModes.size).toBeGreaterThanOrEqual(7);
     expect(seenSchemes.size).toBeGreaterThanOrEqual(5);
+  });
+
+  it('smoothly glides BPM and shapes DJ breakdown/build curves across a 16-step transition bridge', () => {
+    const startBpm = getEffectiveMoodBpm(100, 'ambient');
+    const targetBpm = getEffectiveMoodBpm(100, 'synthwave');
+    expect(targetBpm).toBeGreaterThan(startBpm + 25);
+
+    let bpm = startBpm;
+    for (let step = 0; step < 16; step += 1) {
+      const next = interpolateBpmStep(bpm, targetBpm, 0.16);
+      expect(next).toBeGreaterThanOrEqual(bpm);
+      expect(next).toBeLessThanOrEqual(targetBpm);
+      bpm = next;
+    }
+    expect(bpm).toBeGreaterThan(startBpm + (targetBpm - startBpm) * 0.85);
+
+    const earlyBridge = computeBridgeMix(14, 16);
+    const lateBridge = computeBridgeMix(3, 16);
+    const postBridge = computeBridgeMix(0, 16);
+
+    expect(earlyBridge.inBridge).toBe(true);
+    expect(earlyBridge.useIncomingStyle).toBe(false);
+    expect(earlyBridge.allowBass).toBe(false);
+    expect(earlyBridge.drumDuck).toBeLessThan(0.5);
+
+    expect(lateBridge.inBridge).toBe(true);
+    expect(lateBridge.useIncomingStyle).toBe(true);
+    expect(lateBridge.drumDuck).toBeGreaterThan(earlyBridge.drumDuck);
+
+    expect(postBridge.inBridge).toBe(false);
+    expect(postBridge.drumDuck).toBe(1);
+    expect(postBridge.allowBass).toBe(true);
   });
 });

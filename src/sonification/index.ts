@@ -1,5 +1,11 @@
-export { useSonification, shouldPlayMelodyStep } from './useSonification';
-export type { UseSonificationOptions } from './useSonification';
+export {
+  useSonification,
+  shouldPlayMelodyStep,
+  getEffectiveMoodBpm,
+  interpolateBpmStep,
+  computeBridgeMix,
+} from './useSonification';
+export type { UseSonificationOptions, BridgeMixState } from './useSonification';
 export { SonificationHighlight } from './SonificationHighlight';
 export { buildPlaybackMap } from './playbackMap';
 export type { PlaybackEntry } from './playbackMap';

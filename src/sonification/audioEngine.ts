@@ -27,6 +27,7 @@ function buildReverbImpulse(ctx: AudioContext, seconds = 2.4, decay = 2.8): Audi
 export class SequenceAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private djFilter: BiquadFilterNode | null = null;
   private musicBus: GainNode | null = null;
   private trackBus: GainNode | null = null;
   private reverbSend: GainNode | null = null;
@@ -34,6 +35,7 @@ export class SequenceAudioEngine {
   private delayNode: DelayNode | null = null;
   private drumGain: GainNode | null = null;
   private drumEngine: DrumEngine | null = null;
+  private swellBuffer: AudioBuffer | null = null;
   private targetVolume = 0.55;
 
   init(): void {
@@ -53,14 +55,21 @@ export class SequenceAudioEngine {
     this.masterGain.connect(compressor);
     compressor.connect(this.ctx.destination);
 
-    // Dry music bus
+    // Master DJ transition filter (wide open at 18kHz normally, sweeps gently during style/track bridges)
+    this.djFilter = this.ctx.createBiquadFilter();
+    this.djFilter.type = 'lowpass';
+    this.djFilter.frequency.value = 18000;
+    this.djFilter.Q.value = 0.85;
+    this.djFilter.connect(this.masterGain);
+
+    // Dry music bus -> DJ filter
     this.musicBus = this.ctx.createGain();
     this.musicBus.gain.value = 0.85;
-    this.musicBus.connect(this.masterGain);
+    this.musicBus.connect(this.djFilter);
 
-    // Algorithmic stereo reverb send
+    // Algorithmic stereo reverb send (bypasses DJ filter so reverb tails remain airy & lush during breakdowns)
     const convolver = this.ctx.createConvolver();
-    convolver.buffer = buildReverbImpulse(this.ctx, 2.3, 2.7);
+    convolver.buffer = buildReverbImpulse(this.ctx, 2.5, 2.6);
     this.reverbSend = this.ctx.createGain();
     this.reverbSend.gain.value = 0.36;
     this.reverbSend.connect(convolver);
@@ -86,11 +95,24 @@ export class SequenceAudioEngine {
     // Per-track sub-bus so switching proteins fades out sustained chords cleanly with zero key clash
     this.trackBus = this.createTrackBus();
 
-    // Percussion bus
+    // Percussion bus -> DJ filter so drums tuck smoothly underneath filter sweeps
     this.drumGain = this.ctx.createGain();
     this.drumGain.gain.value = 0.5;
-    this.drumGain.connect(this.masterGain);
+    this.drumGain.connect(this.djFilter);
     this.drumEngine = new DrumEngine(this.ctx, this.drumGain);
+
+    // Precompute soft noise buffer for subtle DJ transition breath swells
+    const swellLen = Math.floor(this.ctx.sampleRate * 2.5);
+    this.swellBuffer = this.ctx.createBuffer(1, swellLen, this.ctx.sampleRate);
+    const swellData = this.swellBuffer.getChannelData(0);
+    let seed = 0x2468ace1;
+    let lp = 0;
+    for (let i = 0; i < swellLen; i += 1) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const w = (seed / 0xffffffff) * 2 - 1;
+      lp = lp * 0.8 + w * 0.2;
+      swellData[i] = lp;
+    }
   }
 
   private createTrackBus(): GainNode | null {
@@ -123,6 +145,63 @@ export class SequenceAudioEngine {
       }, Math.ceil((fadeSeconds + 0.1) * 1000));
     }
     this.trackBus = this.createTrackBus();
+  }
+
+  /**
+   * Triggers a smooth DJ-style filter-sweep interlude & reverb wash across a transition bar:
+   * sweeps the low-pass filter down into a spacious breakdown, plays a warm suspended bridge chord
+   * and whisper-soft air swell, then opens cleanly back up into the incoming style's downbeat drop.
+   */
+  triggerDjBridge(durationSec: number, startTime: number, bridgeChordHz?: number[]): void {
+    if (!this.ctx || !this.djFilter || !this.reverbSend) return;
+    const safeDur = Math.max(0.8, Math.min(4.5, durationSec));
+    const midTime = startTime + safeDur * 0.48;
+    const endTime = startTime + safeDur;
+
+    // 1. Low-pass filter sweep: warm dip down into breakdown, smooth sweep open into the drop
+    const freq = this.djFilter.frequency;
+    freq.cancelScheduledValues(startTime);
+    freq.setValueAtTime(Math.max(1200, freq.value), startTime);
+    freq.exponentialRampToValueAtTime(920, midTime);
+    freq.exponentialRampToValueAtTime(18000, endTime);
+
+    // 2. Reverb wash bloom during breakdown, settling cleanly on beat 1
+    const rev = this.reverbSend.gain;
+    rev.cancelScheduledValues(startTime);
+    rev.setValueAtTime(rev.value, startTime);
+    rev.linearRampToValueAtTime(0.62, midTime);
+    rev.linearRampToValueAtTime(0.36, endTime + 0.15);
+
+    // 3. Soft open atmospheric bridge chord (root + 5th + octave) gluing keys & moods together
+    if (bridgeChordHz && bridgeChordHz.length > 0) {
+      this.playPadChord(bridgeChordHz, 0.58, safeDur * 1.12, startTime);
+    }
+
+    // 4. Whisper-soft bandpass air swell lifting into the downbeat
+    if (this.swellBuffer && this.masterGain) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.swellBuffer;
+      src.loop = true;
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.6;
+      bp.frequency.setValueAtTime(380, startTime);
+      bp.frequency.exponentialRampToValueAtTime(2200, endTime);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, startTime);
+      g.gain.linearRampToValueAtTime(0.045, startTime + safeDur * 0.84);
+      g.gain.exponentialRampToValueAtTime(0.0005, endTime + 0.08);
+
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.reverbSend);
+      g.connect(this.masterGain);
+
+      src.start(startTime);
+      src.stop(endTime + 0.12);
+    }
   }
 
   setVolume(volume: number): void {
@@ -395,6 +474,7 @@ export class SequenceAudioEngine {
       void this.ctx.close();
       this.ctx = null;
       this.masterGain = null;
+      this.djFilter = null;
       this.musicBus = null;
       this.trackBus = null;
       this.reverbSend = null;
@@ -402,6 +482,7 @@ export class SequenceAudioEngine {
       this.delayNode = null;
       this.drumGain = null;
       this.drumEngine = null;
+      this.swellBuffer = null;
     }
   }
 }
