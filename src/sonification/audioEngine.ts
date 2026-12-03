@@ -115,12 +115,12 @@ export class SequenceAudioEngine {
 
     const noteGain = this.ctx.createGain();
     const g = noteGain.gain;
-    const peak = velocity * (timbre === 'glass' ? 0.36 : 0.44);
+    const peak = velocity * (timbre === 'glass' ? 0.44 : timbre === 'pluck' ? 0.56 : 0.48);
 
-    const attack = timbre === 'pluck' ? 0.005 : 0.014;
-    const decay = Math.min(duration * 0.4, 0.09);
-    const sustainLevel = Math.max(0.002, peak * (timbre === 'pluck' ? 0.25 : 0.52));
-    const releaseEnd = Math.max(startTime + attack + decay + 0.04, startTime + duration * 1.45);
+    const attack = timbre === 'pluck' ? 0.004 : 0.012;
+    const decay = timbre === 'pluck' ? Math.min(duration * 0.45, 0.12) : Math.min(duration * 0.4, 0.09);
+    const sustainLevel = Math.max(0.003, peak * (timbre === 'pluck' ? 0.22 : 0.5));
+    const releaseEnd = Math.max(startTime + attack + decay + 0.06, startTime + duration * 1.6);
 
     g.setValueAtTime(0.0001, startTime);
     g.linearRampToValueAtTime(peak, startTime + attack);
@@ -147,28 +147,30 @@ export class SequenceAudioEngine {
     const blend = this.ctx.createGain();
 
     if (timbre === 'glass') {
-      // Soft bell-like 2x overtone FM shimmer
+      // Crisp bell-like 2x overtone shimmer
       osc1.type = 'sine';
       osc2.type = 'sine';
       osc2.frequency.value = freq * 2.002;
-      blend.gain.value = 0.16;
+      blend.gain.value = 0.2;
     } else if (timbre === 'pluck') {
+      // Crisp woody kalimba / plucked harp attack
       osc1.type = 'triangle';
-      osc2.type = 'sawtooth';
-      osc2.frequency.value = freq;
-      blend.gain.value = 0.09;
+      osc2.type = 'sine';
+      osc2.frequency.value = freq * 3;
+      blend.gain.setValueAtTime(0.24, startTime);
+      blend.gain.exponentialRampToValueAtTime(0.01, startTime + Math.min(0.09, duration * 0.4));
     } else {
       // Warm Rhodes electric piano tone
       osc1.type = 'sine';
       osc2.type = 'triangle';
       osc2.frequency.value = freq * 1.0015;
-      blend.gain.value = 0.18;
+      blend.gain.value = 0.22;
     }
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(timbre === 'pluck' ? 3600 : 2600, startTime);
-    filter.frequency.exponentialRampToValueAtTime(950, releaseEnd);
+    filter.frequency.setValueAtTime(timbre === 'pluck' ? 5400 : 3200, startTime);
+    filter.frequency.exponentialRampToValueAtTime(timbre === 'pluck' ? 1200 : 1050, releaseEnd);
 
     osc1.connect(filter);
     osc2.connect(blend);

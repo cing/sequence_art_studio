@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { ArtSettings, SequenceRecord, ShaderMode, SonificationMood } from '../types';
 import { getModeLabel, sequenceUnit, SONIFICATION_MOOD_OPTIONS } from '../lib/defaults';
 import { renderArt } from '../renderers';
@@ -28,6 +28,9 @@ interface JukeboxTvModeProps {
   palette: SequencePalette | null;
   currentEntry: PlaybackEntry | null;
   codonEntries: PlaybackEntry[] | null;
+  recentTrail: PlaybackEntry[];
+  strikeId: number;
+  strikeDuration: number;
   activeDrumHits: DrumVoice[];
   beatEnergyRef: MutableRefObject<number>;
   melodyEnergyRef: MutableRefObject<number>;
@@ -65,6 +68,9 @@ export function JukeboxTvMode({
   palette,
   currentEntry,
   codonEntries,
+  recentTrail,
+  strikeId,
+  strikeDuration,
   activeDrumHits,
   beatEnergyRef,
   melodyEnergyRef,
@@ -86,14 +92,15 @@ export function JukeboxTvMode({
   const idleTimerRef = useRef<number | null>(null);
   const plaqueTimerRef = useRef<number | null>(null);
 
-  const renderResult = renderArt(record.sequence, record.sequenceType, TV_ART_RECT, artSettings, `${uid}-tv`);
+  const renderResult = useMemo(
+    () => renderArt(record.sequence, record.sequenceType, TV_ART_RECT, artSettings, `${uid}-tv`),
+    [record.sequence, record.sequenceType, artSettings, uid],
+  );
 
-  // Synchronize TV art coordinates to sonification highlight engine
-  const entriesRef = useRef(renderResult.playbackEntries);
-  entriesRef.current = renderResult.playbackEntries;
+  // Synchronize TV art coordinates to sonification highlight engine without rebuilding SVG on note ticks
   useEffect(() => {
-    onPlaybackEntriesChange(entriesRef.current);
-  }, [record.sequence, artSettings.mode, artSettings.chord?.ringStyle, artSettings.voronoi?.distribution, artSettings.truchet.variant, onPlaybackEntriesChange]);
+    onPlaybackEntriesChange(renderResult.playbackEntries);
+  }, [renderResult, onPlaybackEntriesChange]);
 
   // Brief gallery plaque reveal whenever specimen or visual style transitions
   useEffect(() => {
@@ -160,6 +167,9 @@ export function JukeboxTvMode({
           <SonificationHighlight
             entry={currentEntry}
             codonEntries={codonEntries}
+            recentTrail={recentTrail}
+            strikeId={strikeId}
+            strikeDuration={strikeDuration}
             drumHits={activeDrumHits}
             darkCanvas
           />

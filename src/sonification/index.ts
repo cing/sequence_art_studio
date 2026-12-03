@@ -1,4 +1,4 @@
-export { useSonification } from './useSonification';
+export { useSonification, shouldPlayMelodyStep } from './useSonification';
 export type { UseSonificationOptions } from './useSonification';
 export { SonificationHighlight } from './SonificationHighlight';
 export { buildPlaybackMap } from './playbackMap';

@@ -237,6 +237,9 @@ function App() {
     isPlaying,
     currentEntry,
     codonEntries,
+    recentTrail,
+    strikeId,
+    strikeDuration,
     activeDrumHits,
     palette,
     toggle: toggleSonification,
@@ -794,6 +797,9 @@ function App() {
         palette={palette}
         currentEntry={currentEntry}
         codonEntries={codonEntries}
+        recentTrail={recentTrail}
+        strikeId={strikeId}
+        strikeDuration={strikeDuration}
         activeDrumHits={activeDrumHits}
         beatEnergyRef={beatEnergyRef}
         melodyEnergyRef={melodyEnergyRef}
@@ -891,6 +897,9 @@ function App() {
           palette={palette}
           currentEntry={currentEntry}
           codonEntries={codonEntries}
+          recentTrail={recentTrail}
+          strikeId={strikeId}
+          strikeDuration={strikeDuration}
           activeDrumHits={activeDrumHits}
           beatEnergyRef={beatEnergyRef}
           melodyEnergyRef={melodyEnergyRef}

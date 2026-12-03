@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { AMINO_ACIDS_20 } from '../lib/aa-map';
 import { createDefaultArtSettings } from '../lib/defaults';
 import {
   JUKEBOX_SCENES,
@@ -8,6 +9,7 @@ import {
   euclideanRhythm,
   getScaleChordFrequencies,
   pickNextIndex,
+  shouldPlayMelodyStep,
 } from './index';
 import { codonToMidi, getFrequency, quantizeToScale } from './pitchMap';
 
@@ -76,5 +78,24 @@ describe('sonification & jukebox engine', () => {
       expect(next).toBeGreaterThanOrEqual(0);
       expect(next).toBeLessThan(12);
     }
+  });
+
+  it('keeps all 20 canonical amino acids in a clear audible melodic register (>= 230 Hz)', () => {
+    const palette = deriveSequencePalette('ACDEFGHIKLMNPQRSTVWY', 'protein');
+    for (const aa of AMINO_ACIDS_20) {
+      const hz = getFrequency(aa, 'protein', palette);
+      expect(hz, `Low frequency for ${aa}`).toBeGreaterThanOrEqual(230);
+      expect(hz).toBeLessThanOrEqual(1400);
+    }
+  });
+
+  it('paces melody strikes cleanly per mood for 1-to-1 visual-audio synchronization', () => {
+    const countStrikes = (mood: 'minimal' | 'ambient' | 'downtempo' | 'pulse') =>
+      Array.from({ length: 16 }, (_, s) => shouldPlayMelodyStep(mood, s)).filter(Boolean).length;
+
+    expect(countStrikes('minimal')).toBe(4); // 1 crisp pluck per beat
+    expect(countStrikes('ambient')).toBe(3);
+    expect(countStrikes('downtempo')).toBe(8);
+    expect(countStrikes('pulse')).toBe(10);
   });
 });

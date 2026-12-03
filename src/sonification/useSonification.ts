@@ -11,10 +11,14 @@ import {
 import { buildDrumPattern, type DrumPattern, type DrumVoice } from './drumPatterns';
 
 const LOOKAHEAD = 0.16;
+const TRAIL_LENGTH = 4;
 
 interface ScheduledVisual {
-  entry: PlaybackEntry;
+  entry: PlaybackEntry | null;
   codonEntries: PlaybackEntry[] | null;
+  isNoteStrike: boolean;
+  strikeId: number;
+  noteDuration: number;
   time: number;
   activeDrumHits: DrumVoice[];
   beatImpulse: number;
@@ -30,8 +34,31 @@ export interface UseSonificationOptions {
 const AROMATIC_RESIDUES = new Set(['F', 'W', 'Y']);
 const CHARGED_RESIDUES = new Set(['K', 'R', 'H', 'D', 'E']);
 
+/**
+ * Determines which 16th-note steps within a bar trigger a residue melody note
+ * (and therefore advance & strike the visual cell highlight 1-to-1).
+ */
+export function shouldPlayMelodyStep(mood: SonificationMood, stepNum: number): boolean {
+  const s = ((stepNum % 16) + 16) % 16;
+  switch (mood) {
+    case 'minimal':
+      // One crisp plucked residue per quarter-note beat: crystal-clear 1:1 audio-visual lock
+      return s % 4 === 0;
+    case 'ambient':
+      // Spacious breathing phrases (3 notes per bar)
+      return s === 0 || s === 6 || s === 10;
+    case 'downtempo':
+      // Steady musical 8th-note groove (8 notes per bar)
+      return s % 2 === 0;
+    case 'pulse':
+      // Lively syncopated electronic pattern (10 notes per bar)
+      return s % 2 === 0 || s === 3 || s === 11;
+  }
+}
+
 function pickTimbre(residue: string, seqType: SequenceType, mood: SonificationMood): SynthTimbre {
   const ch = residue.toUpperCase();
+  if (mood === 'minimal') return 'pluck';
   if (mood === 'ambient') return AROMATIC_RESIDUES.has(ch) ? 'glass' : 'rhodes';
   if (seqType === 'dna') {
     if (ch === 'G' || ch === 'C') return 'glass';
@@ -53,22 +80,28 @@ export function useSonification(
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentEntry, setCurrentEntry] = useState<PlaybackEntry | null>(null);
   const [codonEntries, setCodonEntries] = useState<PlaybackEntry[] | null>(null);
+  const [recentTrail, setRecentTrail] = useState<PlaybackEntry[]>([]);
+  const [strikeId, setStrikeId] = useState(0);
+  const [strikeDuration, setStrikeDuration] = useState(0.45);
   const [activeDrumHits, setActiveDrumHits] = useState<DrumVoice[]>([]);
 
   const engineRef = useRef<SequenceAudioEngine | null>(null);
   const rafRef = useRef<number>(0);
   const audioIndexRef = useRef(0);
+  const strikeCounterRef = useRef(0);
   const nextNoteTimeRef = useRef(0);
   const visualQueueRef = useRef<ScheduledVisual[]>([]);
   const activeVisualIndexRef = useRef(-1);
   const drumStepRef = useRef(0);
   const chordStepRef = useRef(0);
 
-  // Keep latest playbackMap & callbacks in refs so switching visual modes does NOT interrupt audio!
+  // Keep latest playbackMap, mood, volume, and callbacks in refs so visual/mood/volume changes never stall audio
   const playbackMapRef = useRef<PlaybackEntry[] | null>(playbackMap);
   playbackMapRef.current = playbackMap;
   const moodRef = useRef<SonificationMood>(mood);
   moodRef.current = mood;
+  const volumeRef = useRef<number>(volume);
+  volumeRef.current = volume;
   const onEnergyPulseRef = useRef(onEnergyPulse);
   onEnergyPulseRef.current = onEnergyPulse;
 
@@ -82,7 +115,7 @@ export function useSonification(
     return buildDrumPattern(sequence, sequenceType, palette);
   }, [sequence, sequenceType, palette]);
 
-  // Reset playback cursor smoothly only when the actual sequence changes (not when art mode changes!)
+  // Reset cursor cleanly when the actual sequence changes (not when art style changes)
   const prevSequenceRef = useRef<string>(sequence);
   useEffect(() => {
     if (prevSequenceRef.current && prevSequenceRef.current !== sequence) {
@@ -93,12 +126,22 @@ export function useSonification(
       activeVisualIndexRef.current = -1;
       setCurrentEntry(null);
       setCodonEntries(null);
+      setRecentTrail([]);
       setActiveDrumHits([]);
     }
     prevSequenceRef.current = sequence;
   }, [sequence]);
 
-  // Update volume live
+  // Clear trail when playbackMap geometry changes (e.g., mode switch in Jukebox TV) so trail never spans stale coordinates
+  const prevMapRef = useRef<PlaybackEntry[] | null>(playbackMap);
+  useEffect(() => {
+    if (prevMapRef.current !== playbackMap) {
+      setRecentTrail([]);
+      prevMapRef.current = playbackMap;
+    }
+  }, [playbackMap]);
+
+  // Update volume smoothly without restarting scheduler
   useEffect(() => {
     engineRef.current?.setVolume(volume);
   }, [volume]);
@@ -120,6 +163,7 @@ export function useSonification(
         engineRef.current?.stop();
         setCurrentEntry(null);
         setCodonEntries(null);
+        setRecentTrail([]);
         setActiveDrumHits([]);
         visualQueueRef.current = [];
         activeVisualIndexRef.current = -1;
@@ -132,7 +176,7 @@ export function useSonification(
     }
     const engine = engineRef.current;
     engine.init();
-    engine.setVolume(volume);
+    engine.setVolume(volumeRef.current);
     engine.setTempo(palette.bpm);
     engine.resume();
 
@@ -140,7 +184,6 @@ export function useSonification(
     visualQueueRef.current = [];
     activeVisualIndexRef.current = -1;
 
-    // 4-chord diatonic progression seeded by sequence length & first residue
     const chordProg = [0, 5, 3, 4];
 
     const scheduler = () => {
@@ -155,73 +198,90 @@ export function useSonification(
       const isDna = sequenceType === 'dna';
       const stepSize = isDna ? 3 : 1;
 
-      // Tempo scales gently by mood
-      const tempoMult = activeMood === 'ambient' ? 0.72 : activeMood === 'pulse' ? 1.12 : activeMood === 'minimal' ? 0.85 : 1.0;
+      const tempoMult =
+        activeMood === 'ambient'
+          ? 0.72
+          : activeMood === 'pulse'
+            ? 1.08
+            : activeMood === 'minimal'
+              ? 0.88
+              : 0.96;
       const sixteenthSec = 60 / (palette.bpm * tempoMult) / 4;
 
       while (nextNoteTimeRef.current < now + LOOKAHEAD) {
         const stepNum = drumStepRef.current % 16;
-        const idx = audioIndexRef.current % map.length;
-        const entry = map[idx];
         const swingOffset = stepNum % 2 === 1 ? palette.swingAmount * sixteenthSec : 0;
         const noteTime = nextNoteTimeRef.current + swingOffset;
 
-        let codon: string | undefined;
+        // 1. Evolving pad chord & bass (omitted in Minimal Plucked so every single sound maps 1:1 to a cell!)
+        if (activeMood !== 'minimal') {
+          if (stepNum === 0) {
+            const degree = chordProg[chordStepRef.current % chordProg.length];
+            const { bassHz, padHz } = getScaleChordFrequencies(palette, degree);
+            engine.playPadChord(
+              padHz,
+              activeMood === 'ambient' ? 0.78 : 0.56,
+              sixteenthSec * 16,
+              nextNoteTimeRef.current,
+            );
+            engine.playBass(bassHz, activeMood === 'pulse' ? 0.72 : 0.52, sixteenthSec * 6, nextNoteTimeRef.current);
+            chordStepRef.current += 1;
+          } else if ((stepNum === 6 || stepNum === 10) && (activeMood === 'downtempo' || activeMood === 'pulse')) {
+            const prevDegree = chordProg[Math.max(0, chordStepRef.current - 1) % chordProg.length];
+            const { bassHz } = getScaleChordFrequencies(palette, prevDegree);
+            engine.playBass(bassHz * (stepNum === 10 ? 1.5 : 1), 0.42, sixteenthSec * 3.5, noteTime);
+          }
+        }
+
+        // 2. Melodic residue strike — STRICTLY 1-to-1 with advancing the visual cell highlight!
+        const playMelodyThisStep = shouldPlayMelodyStep(activeMood, stepNum);
+        let struckEntry: PlaybackEntry | null = null;
         let codonEntriesForStep: PlaybackEntry[] | null = null;
-        if (isDna) {
-          codonEntriesForStep = [];
-          for (let k = 0; k < 3; k += 1) {
-            codonEntriesForStep.push(map[(audioIndexRef.current + k) % map.length]);
-          }
-          codon = codonEntriesForStep.map((e) => e.residue).join('');
-        }
-
-        // 1. Evolving pad chord every 16 steps (bar boundary)
-        if (stepNum === 0) {
-          const degree = chordProg[chordStepRef.current % chordProg.length];
-          const { bassHz, padHz } = getScaleChordFrequencies(palette, degree);
-          if (activeMood !== 'minimal') {
-            engine.playPadChord(padHz, activeMood === 'ambient' ? 0.85 : 0.65, sixteenthSec * 16, nextNoteTimeRef.current);
-          }
-          // Anchor bass on downbeat
-          engine.playBass(bassHz, activeMood === 'pulse' ? 0.85 : 0.65, sixteenthSec * 6, nextNoteTimeRef.current);
-          chordStepRef.current += 1;
-        } else if ((stepNum === 6 || stepNum === 10) && (activeMood === 'downtempo' || activeMood === 'pulse')) {
-          // Syncopated groovy bass accent
-          const prevDegree = chordProg[(Math.max(0, chordStepRef.current - 1)) % chordProg.length];
-          const { bassHz } = getScaleChordFrequencies(palette, prevDegree);
-          engine.playBass(bassHz * (stepNum === 10 ? 1.5 : 1), 0.48, sixteenthSec * 3.5, noteTime);
-        }
-
-        // 2. Melodic voice — spacious rests in ambient/minimal for genuine musical phrasing
-        const playMelodyThisStep =
-          activeMood === 'pulse'
-            ? true
-            : activeMood === 'downtempo'
-              ? stepNum % 2 === 0 || (audioIndexRef.current % 5 === 0)
-              : activeMood === 'ambient'
-                ? stepNum % 4 === 0 || stepNum === 10
-                : stepNum % 2 === 0;
-
         let melodyImpulse = 0;
+        let struckDur = 0.45;
+        let currentStrikeId = strikeCounterRef.current;
+
         if (playMelodyThisStep) {
-          const freq = getFrequency(entry.residue, sequenceType, palette, codon);
-          const vel = getVelocity(entry.residue, sequenceType, sequence, entry.seqIndex);
-          const baseDur = getNoteDuration(entry.residue, sequenceType);
-          const dur = activeMood === 'ambient' ? baseDur * 2.4 : activeMood === 'minimal' ? baseDur * 1.4 : baseDur * 1.15;
-          const timbre = pickTimbre(entry.residue, sequenceType, activeMood);
-          // Subtle stereo panning derived from horizontal artwork position
-          const pan = (((idx % 9) / 8) - 0.5) * 0.7;
+          const idx = audioIndexRef.current % map.length;
+          struckEntry = map[idx];
+
+          let codon: string | undefined;
+          if (isDna) {
+            codonEntriesForStep = [];
+            for (let k = 0; k < 3; k += 1) {
+              codonEntriesForStep.push(map[(audioIndexRef.current + k) % map.length]);
+            }
+            codon = codonEntriesForStep.map((e) => e.residue).join('');
+          }
+
+          const freq = getFrequency(struckEntry.residue, sequenceType, palette, codon);
+          const vel = getVelocity(struckEntry.residue, sequenceType, sequence, struckEntry.seqIndex);
+          const baseDur = getNoteDuration(struckEntry.residue, sequenceType);
+          const dur =
+            activeMood === 'ambient'
+              ? baseDur * 2.6
+              : activeMood === 'minimal'
+                ? baseDur * 1.9
+                : baseDur * 1.25;
+          const timbre = pickTimbre(struckEntry.residue, sequenceType, activeMood);
+          const pan = (((idx % 9) / 8) - 0.5) * 0.65;
+
           engine.playNote(freq, vel, dur, noteTime, timbre, pan);
           melodyImpulse = vel;
+          struckDur = Math.max(0.28, Math.min(1.1, dur * 1.5));
+          strikeCounterRef.current += 1;
+          currentStrikeId = strikeCounterRef.current;
+
+          // Advance sequence cursor ONLY when a residue note actually strikes!
+          audioIndexRef.current += stepSize;
         }
 
-        // 3. Percussion layer (Euclidean groove)
+        // 3. Percussion layer (Euclidean groove — disabled in Minimal Plucked)
         const drumHitsForStep: DrumVoice[] = [];
         let beatImpulse = 0;
         const stepHits = drumPattern.steps[stepNum];
         const drumScale =
-          activeMood === 'ambient' ? 0.28 : activeMood === 'minimal' ? 0 : activeMood === 'pulse' ? 1.05 : 0.78;
+          activeMood === 'ambient' ? 0.26 : activeMood === 'minimal' ? 0 : activeMood === 'pulse' ? 0.95 : 0.7;
 
         if (stepHits && drumScale > 0) {
           for (const hit of stepHits) {
@@ -235,36 +295,55 @@ export function useSonification(
 
         drumStepRef.current = (drumStepRef.current + 1) % 16;
 
-        visualQueueRef.current.push({
-          entry,
-          codonEntries: codonEntriesForStep,
-          time: nextNoteTimeRef.current,
-          activeDrumHits: drumHitsForStep,
-          beatImpulse,
-          melodyImpulse,
-        });
+        // Only enqueue a visual event when either a note struck OR percussion pulsed,
+        // using the exact swung `noteTime` so visuals fire at the exact millisecond the sound hits!
+        if (playMelodyThisStep || drumHitsForStep.length > 0) {
+          visualQueueRef.current.push({
+            entry: struckEntry,
+            codonEntries: codonEntriesForStep,
+            isNoteStrike: playMelodyThisStep,
+            strikeId: currentStrikeId,
+            noteDuration: struckDur,
+            time: noteTime,
+            activeDrumHits: drumHitsForStep,
+            beatImpulse,
+            melodyImpulse,
+          });
+        }
 
         nextNoteTimeRef.current += sixteenthSec;
-        audioIndexRef.current += stepSize;
       }
 
-      // Update visual highlight synced to audio clock
+      // Apply all visual events whose exact audio-clock time has arrived
       const queue = visualQueueRef.current;
       let newVisualIdx = activeVisualIndexRef.current;
       while (newVisualIdx + 1 < queue.length && queue[newVisualIdx + 1].time <= now) {
         newVisualIdx += 1;
-      }
-
-      if (newVisualIdx !== activeVisualIndexRef.current && newVisualIdx >= 0) {
-        activeVisualIndexRef.current = newVisualIdx;
         const item = queue[newVisualIdx];
-        setCurrentEntry(item.entry);
-        setCodonEntries(item.codonEntries);
-        setActiveDrumHits(item.activeDrumHits);
+
+        if (item.isNoteStrike && item.entry) {
+          const struck = item.entry;
+          setCurrentEntry(struck);
+          setCodonEntries(item.codonEntries);
+          setStrikeId(item.strikeId);
+          setStrikeDuration(item.noteDuration);
+          setRecentTrail((prev) => {
+            const next = [...prev, struck];
+            return next.length > TRAIL_LENGTH ? next.slice(next.length - TRAIL_LENGTH) : next;
+          });
+        }
+
+        if (item.activeDrumHits.length > 0 || item.isNoteStrike) {
+          setActiveDrumHits(item.activeDrumHits);
+        }
+
         if (item.beatImpulse > 0 || item.melodyImpulse > 0) {
           onEnergyPulseRef.current?.(item.beatImpulse, item.melodyImpulse);
         }
+      }
 
+      if (newVisualIdx !== activeVisualIndexRef.current) {
+        activeVisualIndexRef.current = newVisualIdx;
         if (newVisualIdx > 50) {
           const trim = newVisualIdx - 10;
           queue.splice(0, trim);
@@ -279,7 +358,7 @@ export function useSonification(
     return () => {
       cancelAnimationFrame(rafRef.current);
     };
-  }, [isPlaying, sequenceType, sequence, palette, drumPattern, volume]);
+  }, [isPlaying, sequenceType, sequence, palette, drumPattern]);
 
   const toggle = useCallback(() => {
     setIsPlaying((prev) => !prev);
@@ -297,6 +376,9 @@ export function useSonification(
     isPlaying,
     currentEntry,
     codonEntries,
+    recentTrail,
+    strikeId,
+    strikeDuration,
     activeDrumHits,
     palette,
     toggle,

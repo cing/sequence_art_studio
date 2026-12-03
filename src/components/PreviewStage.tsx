@@ -37,6 +37,9 @@ interface PreviewStageProps {
   palette: SequencePalette | null;
   currentEntry: PlaybackEntry | null;
   codonEntries: PlaybackEntry[] | null;
+  recentTrail: PlaybackEntry[];
+  strikeId: number;
+  strikeDuration: number;
   activeDrumHits: DrumVoice[];
   beatEnergyRef: MutableRefObject<number>;
   melodyEnergyRef: MutableRefObject<number>;
@@ -74,6 +77,9 @@ export function PreviewStage({
   palette,
   currentEntry,
   codonEntries,
+  recentTrail,
+  strikeId,
+  strikeDuration,
   activeDrumHits,
   beatEnergyRef,
   melodyEnergyRef,
@@ -177,6 +183,9 @@ export function PreviewStage({
               <SonificationHighlight
                 entry={currentEntry}
                 codonEntries={codonEntries}
+                recentTrail={recentTrail}
+                strikeId={strikeId}
+                strikeDuration={strikeDuration}
                 drumHits={activeDrumHits}
                 darkCanvas={darkCanvas}
               />
