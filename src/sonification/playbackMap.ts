@@ -32,6 +32,34 @@ export interface PlaybackRectBox {
   rotation: number;
 }
 
+export interface RibbonPathGeometry {
+  /** Exact SVG path matching the artwork's snake, knot strand, or Truchet curve */
+  d: string;
+  /** Approximate path length for traveling light-pulse dash animation */
+  length: number;
+  /** Matching stroke width of the rendered ribbon/corridor */
+  width: number;
+  /** Optional strand-specific color */
+  color?: string;
+}
+
+export interface BandSpanGeometry {
+  /** Full horizontal band bounds for sliding light-sheen sweep (Ribbon Bands) */
+  x1: number;
+  x2: number;
+  y: number;
+  height: number;
+}
+
+export interface ChordRimContext {
+  cx: number;
+  cy: number;
+  innerRadius: number;
+  outerRadius: number;
+  angle: number;
+  ringStyle: 'arc' | 'helical';
+}
+
 export interface PlaybackEntry {
   seqIndex: number;
   residue: string;
@@ -46,8 +74,14 @@ export interface PlaybackEntry {
   polygonPoints?: string;
   /** Exact oriented rectangle box (Ribbon Bands segments) */
   rectBox?: PlaybackRectBox;
-  /** Oriented 3D/biochemical contact chords originating from this residue (Contact Chords) */
+  /** Full row band bounds for sliding sheen animation (Ribbon Bands) */
+  bandSpan?: BandSpanGeometry;
+  /** Exact ribbon/snake/arc stroke paths (Hilbert Labyrinth, Celtic Knotwork, Truchet Mosaic) */
+  ribbonPaths?: RibbonPathGeometry[];
+  /** Oriented 3D/biochemical contact chords originating from (or resonating near) this residue */
   chordLinks?: ChordLinkGeometry[];
+  /** Ring geometry for broad rim glow & harmonic rays (Contact Chords) */
+  chordContext?: ChordRimContext;
 }
 
 export function buildPlaybackMap(

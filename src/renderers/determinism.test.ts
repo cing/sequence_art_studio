@@ -401,9 +401,22 @@ describe('renderer determinism', () => {
     expect(rendered.playbackEntries[0].wedgePath).toContain('M ');
     expect(rendered.playbackEntries[0].chordLinks?.length).toBe(1);
     expect(rendered.playbackEntries[0].chordLinks?.[0].kind).toBe('disulfide');
+    expect(rendered.playbackEntries[0].chordContext?.outerRadius).toBeGreaterThan(0);
     expect(rendered.playbackEntries[9].chordLinks?.length).toBe(1);
+    // Neighboring residue (index 1) resonates nearby disulfide chord so dense proteins always excite the chord harp
+    expect(rendered.playbackEntries[1].chordLinks?.length).toBeGreaterThanOrEqual(1);
 
-    // Verify Voronoi, Radial Bloom, and Ribbon Bands attach their exact cell geometries
+    // Verify Hilbert snake, Celtic interlaced strands, Truchet arcs, Voronoi, Radial Bloom, and Ribbon bandSpan
+    const hilbertOut = renderArt(seq, 'protein', rect, { ...settings, mode: 'hilbert_labyrinth' }, 'uid-hil');
+    expect(hilbertOut.playbackEntries[4].ribbonPaths?.length).toBe(2);
+    expect(hilbertOut.playbackEntries[4].ribbonPaths?.[0].d).toContain('M ');
+
+    const celticOut = renderArt(seq, 'protein', rect, { ...settings, mode: 'celtic_knot' }, 'uid-cel');
+    expect(celticOut.playbackEntries[0].ribbonPaths?.length).toBe(2);
+
+    const truchetOut = renderArt(seq, 'protein', rect, { ...settings, mode: 'truchet_tiles' }, 'uid-tru');
+    expect(truchetOut.playbackEntries[0].ribbonPaths?.length).toBeGreaterThanOrEqual(1);
+
     const voronoiOut = renderArt(seq, 'protein', rect, { ...settings, mode: 'voronoi_cells' }, 'uid-vor');
     expect(voronoiOut.playbackEntries[0].polygonPoints?.split(' ').length).toBeGreaterThanOrEqual(3);
 
@@ -412,6 +425,7 @@ describe('renderer determinism', () => {
 
     const ribbonOut = renderArt(seq, 'protein', rect, { ...settings, mode: 'ribbon_stripes' }, 'uid-rib');
     expect(ribbonOut.playbackEntries[0].rectBox?.width).toBeGreaterThan(0);
+    expect(ribbonOut.playbackEntries[0].bandSpan?.x2).toBeGreaterThan(ribbonOut.playbackEntries[0].bandSpan?.x1 ?? 0);
   });
 
   it('renderArt returns synchronized playbackEntries matching plotted count across all 10 modes', () => {

@@ -2,14 +2,14 @@ import type { ReactNode } from 'react';
 import type { ArtSettings, Rect, SequenceType } from '../types';
 import type { ProteinStructure3D } from '../lib/alphafold';
 import type { PlaybackEntry } from '../sonification/playbackMap';
-import { buildCelticKnotModel, renderCelticKnot } from './celticKnot';
+import { buildCelticKnotModel, buildCelticPlaybackEntries, renderCelticKnot } from './celticKnot';
 import { buildChordPlaybackEntries, buildChordProjectionModel, renderChordProjection } from './chordProjection';
 import { buildGlyphGridModel, renderGlyphGrid } from './glyphGrid';
 import { buildHexWeaveModel, renderHexWeaveModel } from './hexWeave';
-import { buildHilbertLabyrinthModel, renderHilbertLabyrinth } from './hilbertLabyrinth';
+import { buildHilbertLabyrinthModel, buildHilbertPlaybackEntries, renderHilbertLabyrinth } from './hilbertLabyrinth';
 import { buildRadialBloomModel, renderRadialBloom } from './radialBloom';
 import { buildRibbonModel, renderRibbonModel } from './ribbonStripes';
-import { buildTruchetModel, renderTruchetModel } from './truchetTiles';
+import { buildTruchetModel, buildTruchetPlaybackEntries, renderTruchetModel } from './truchetTiles';
 import { buildVoronoiModel, renderVoronoiCells } from './voronoiCells';
 import { buildWangMazeModel, renderWangMaze } from './wangMaze';
 
@@ -92,6 +92,7 @@ export function renderArt(
 
   if (settings.mode === 'ribbon_stripes') {
     const model = buildRibbonModel(sequence, rect, settings, sequenceType);
+    const stripeH = model.rows > 0 ? rect.height / model.rows : rect.height;
     return {
       nodes: <>{renderRibbonModel(model, rect, `${uid}-ribbon-clip`, settings)}</>,
       summary: {
@@ -113,6 +114,12 @@ export function renderArt(
           height: s.height,
           radius: s.radius,
           rotation: s.rotation,
+        },
+        bandSpan: {
+          x1: rect.x,
+          x2: rect.x + rect.width,
+          y: s.y,
+          height: Math.max(s.height, stripeH * 0.72),
         },
       })),
     };
@@ -141,14 +148,7 @@ export function renderArt(
 
   if (settings.mode === 'truchet_tiles') {
     const model = buildTruchetModel(sequence, rect, settings, sequenceType);
-    const rawEntries = model.tiles.map((t) => ({
-      seqIndex: t.index,
-      residue: t.residue,
-      cx: t.x + t.size * 0.5,
-      cy: t.y + t.size * 0.5,
-      size: t.size,
-      color: t.primaryColor,
-    }));
+    const rawEntries = buildTruchetPlaybackEntries(model);
     return {
       nodes: <>{renderTruchetModel(model, settings)}</>,
       summary: {
@@ -190,27 +190,13 @@ export function renderArt(
         total: model.totalLength,
         warning: warningForStep(model.step),
       },
-      playbackEntries: model.nodes.map((n) => ({
-        seqIndex: n.index,
-        residue: n.residue,
-        cx: n.x,
-        cy: n.y,
-        size: n.size,
-        color: n.color,
-      })),
+      playbackEntries: buildHilbertPlaybackEntries(model, settings),
     };
   }
 
   if (settings.mode === 'celtic_knot') {
     const model = buildCelticKnotModel(sequence, rect, settings, sequenceType);
-    const rawEntries = model.tiles.map((t) => ({
-      seqIndex: t.index,
-      residue: t.residue,
-      cx: t.x + t.size * 0.5,
-      cy: t.y + t.size * 0.5,
-      size: t.size,
-      color: t.colorA,
-    }));
+    const rawEntries = buildCelticPlaybackEntries(model, settings);
     return {
       nodes: <>{renderCelticKnot(model, settings)}</>,
       summary: {

@@ -4,6 +4,7 @@ import { contrastingTextColor, isDarkHex, mixHex } from '../lib/color-utils';
 import { resolveFontFamily } from '../lib/font-family';
 import { getStyleForSequenceSymbol } from '../lib/style-map';
 import { clamp, residueHash, sampleSequence } from '../lib/utils';
+import type { PlaybackEntry, RibbonPathGeometry } from '../sonification/playbackMap';
 
 export type CelticTileKind = 'cross_v_over' | 'cross_h_over' | 'arcs_tl_br' | 'arcs_tr_bl';
 
@@ -237,4 +238,69 @@ export function renderCelticKnot(model: CelticKnotModel, settings: ArtSettings):
   });
 
   return elements;
+}
+
+/**
+ * Builds PlaybackEntry records carrying the exact woven under/over ribbon paths of each Celtic tile
+ * so Listen Mode slides light smoothly through the true interlaced strands.
+ */
+export function buildCelticPlaybackEntries(
+  model: CelticKnotModel,
+  settings: ArtSettings,
+): PlaybackEntry[] {
+  const { tiles, tileSize } = model;
+  if (tiles.length === 0) return [];
+  const opts = settings.celtic ?? { ribbonWidth: 0.34, weaveShadow: true, showWeaveGrid: false };
+  const scale = clamp(settings.scale, 0.5, 1.8);
+  const ribbonW = clamp(tileSize * opts.ribbonWidth * scale, 2.5, tileSize * 0.52);
+
+  return tiles.map((tile) => {
+    const { x, y, size, kind, colorA, colorB } = tile;
+    const cx = x + size * 0.5;
+    const cy = y + size * 0.5;
+    const half = size * 0.5;
+    const right = x + size;
+    const bottom = y + size;
+
+    const topExact = `${cx.toFixed(2)} ${y.toFixed(2)}`;
+    const bottomExact = `${cx.toFixed(2)} ${bottom.toFixed(2)}`;
+    const leftExact = `${x.toFixed(2)} ${cy.toFixed(2)}`;
+    const rightExact = `${right.toFixed(2)} ${cy.toFixed(2)}`;
+    const arcLen = Math.PI * 0.5 * half;
+
+    let ribbonPaths: RibbonPathGeometry[];
+    if (kind === 'cross_v_over') {
+      ribbonPaths = [
+        { d: `M ${leftExact} L ${rightExact}`, length: size, width: ribbonW, color: colorB },
+        { d: `M ${topExact} L ${bottomExact}`, length: size, width: ribbonW, color: colorA },
+      ];
+    } else if (kind === 'cross_h_over') {
+      ribbonPaths = [
+        { d: `M ${topExact} L ${bottomExact}`, length: size, width: ribbonW, color: colorB },
+        { d: `M ${leftExact} L ${rightExact}`, length: size, width: ribbonW, color: colorA },
+      ];
+    } else if (kind === 'arcs_tl_br') {
+      const r = half.toFixed(2);
+      ribbonPaths = [
+        { d: `M ${topExact} A ${r} ${r} 0 0 1 ${leftExact}`, length: arcLen, width: ribbonW, color: colorA },
+        { d: `M ${bottomExact} A ${r} ${r} 0 0 1 ${rightExact}`, length: arcLen, width: ribbonW, color: colorB },
+      ];
+    } else {
+      const r = half.toFixed(2);
+      ribbonPaths = [
+        { d: `M ${topExact} A ${r} ${r} 0 0 0 ${rightExact}`, length: arcLen, width: ribbonW, color: colorA },
+        { d: `M ${bottomExact} A ${r} ${r} 0 0 0 ${leftExact}`, length: arcLen, width: ribbonW, color: colorB },
+      ];
+    }
+
+    return {
+      seqIndex: tile.index,
+      residue: tile.residue,
+      cx,
+      cy,
+      size,
+      color: colorA,
+      ribbonPaths,
+    };
+  });
 }

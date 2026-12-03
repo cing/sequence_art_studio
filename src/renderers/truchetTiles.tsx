@@ -3,6 +3,7 @@ import { resolveFontFamily } from '../lib/font-family';
 import { clamp, residueHash, sampleSequence } from '../lib/utils';
 import { getStyleForSequenceSymbol } from '../lib/style-map';
 import type { ArtSettings, Rect, SequenceType, TruchetTileType, TruchetVariant } from '../types';
+import type { PlaybackEntry, RibbonPathGeometry } from '../sonification/playbackMap';
 
 type TruchetOrientation = 'diag_tl' | 'diag_tr' | 'diag_bl' | 'diag_br' | 'arc_a' | 'arc_b' | 'rot_0' | 'rot_90' | 'rot_180' | 'rot_270' | 'line_a' | 'line_b';
 
@@ -235,6 +236,67 @@ export function buildTruchetModel(
     step,
     totalLength,
   };
+}
+
+/**
+ * Builds PlaybackEntry records carrying the exact Truchet arc or diagonal ribbon paths
+ * inside each tile so light slides directly along the tile's geometric curves.
+ */
+export function buildTruchetPlaybackEntries(model: TruchetModel): PlaybackEntry[] {
+  return model.tiles.map((tile) => {
+    const { x, y, size, orientation, variant, primaryColor } = tile;
+    const r = size * 0.5;
+    const sw = Math.max(2.2, size * 0.18);
+    const arcLen = Math.PI * 0.5 * r;
+    const midT = `${(x + r).toFixed(2)} ${y.toFixed(2)}`;
+    const midB = `${(x + r).toFixed(2)} ${(y + size).toFixed(2)}`;
+    const midL = `${x.toFixed(2)} ${(y + r).toFixed(2)}`;
+    const midR = `${(x + size).toFixed(2)} ${(y + r).toFixed(2)}`;
+
+    let ribbonPaths: RibbonPathGeometry[];
+    if (variant === 'quarter_arcs' || variant === 'quarter_arc_strokes') {
+      if (orientation === 'arc_a') {
+        ribbonPaths = [
+          { d: `M ${midT} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 0 ${midL}`, length: arcLen, width: sw, color: primaryColor },
+          { d: `M ${midB} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 0 ${midR}`, length: arcLen, width: sw, color: primaryColor },
+        ];
+      } else {
+        ribbonPaths = [
+          { d: `M ${midT} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 1 ${midR}`, length: arcLen, width: sw, color: primaryColor },
+          { d: `M ${midB} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 1 ${midL}`, length: arcLen, width: sw, color: primaryColor },
+        ];
+      }
+    } else if (variant === 'colored_arcs') {
+      if (orientation === 'rot_0' || orientation === 'rot_180') {
+        ribbonPaths = [
+          { d: `M ${midT} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 1 ${midL}`, length: arcLen, width: sw, color: primaryColor },
+          { d: `M ${midB} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 1 ${midR}`, length: arcLen, width: sw, color: primaryColor },
+        ];
+      } else {
+        ribbonPaths = [
+          { d: `M ${midT} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 1 ${midR}`, length: arcLen, width: sw, color: primaryColor },
+          { d: `M ${midB} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 1 ${midL}`, length: arcLen, width: sw, color: primaryColor },
+        ];
+      }
+    } else {
+      const isBackslash = orientation === 'diag_tl' || orientation === 'diag_br' || orientation === 'line_a';
+      const diagLen = size * Math.SQRT2;
+      const d = isBackslash
+        ? `M ${x.toFixed(2)} ${y.toFixed(2)} L ${(x + size).toFixed(2)} ${(y + size).toFixed(2)}`
+        : `M ${(x + size).toFixed(2)} ${y.toFixed(2)} L ${x.toFixed(2)} ${(y + size).toFixed(2)}`;
+      ribbonPaths = [{ d, length: diagLen, width: sw, color: primaryColor }];
+    }
+
+    return {
+      seqIndex: tile.index,
+      residue: tile.residue,
+      cx: x + r,
+      cy: y + r,
+      size,
+      color: primaryColor,
+      ribbonPaths,
+    };
+  });
 }
 
 export function renderTruchetModel(model: TruchetModel, settings: ArtSettings): ReactNode[] {

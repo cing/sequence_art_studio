@@ -4,6 +4,7 @@ import { contrastingTextColor, isDarkHex, mixHex } from '../lib/color-utils';
 import { resolveFontFamily } from '../lib/font-family';
 import { getStyleForSequenceSymbol } from '../lib/style-map';
 import { clamp, sampleSequence } from '../lib/utils';
+import type { PlaybackEntry, RibbonPathGeometry } from '../sonification/playbackMap';
 
 export interface HilbertNode {
   index: number;
@@ -149,6 +150,103 @@ export function buildHilbertLabyrinthModel(
     step,
     totalLength: sequence.length,
   };
+}
+
+function buildHilbertNodeSegmentPath(
+  nodes: HilbertNode[],
+  index: number,
+  roundedCorners: boolean,
+): { d: string; length: number } {
+  const n = nodes.length;
+  const curr = nodes[index];
+  if (n <= 1) {
+    return { d: `M ${curr.x.toFixed(1)} ${curr.y.toFixed(1)}`, length: 1 };
+  }
+
+  const prev = index > 0 ? nodes[index - 1] : null;
+  const next = index < n - 1 ? nodes[index + 1] : null;
+  const startX = prev ? (prev.x + curr.x) * 0.5 : curr.x;
+  const startY = prev ? (prev.y + curr.y) * 0.5 : curr.y;
+  const endX = next ? (curr.x + next.x) * 0.5 : curr.x;
+  const endY = next ? (curr.y + next.y) * 0.5 : curr.y;
+
+  const length = Math.max(
+    4,
+    Math.hypot(curr.x - startX, curr.y - startY) + Math.hypot(endX - curr.x, endY - curr.y),
+  );
+
+  if (roundedCorners && prev && next) {
+    return {
+      d: `M ${startX.toFixed(2)} ${startY.toFixed(2)} Q ${curr.x.toFixed(2)} ${curr.y.toFixed(2)} ${endX.toFixed(2)} ${endY.toFixed(2)}`,
+      length,
+    };
+  }
+  return {
+    d: `M ${startX.toFixed(2)} ${startY.toFixed(2)} L ${curr.x.toFixed(2)} ${curr.y.toFixed(2)} L ${endX.toFixed(2)} ${endY.toFixed(2)}`,
+    length,
+  };
+}
+
+/**
+ * Builds PlaybackEntry records carrying a continuous 3-segment Hilbert snake ribbon path
+ * so light glides directly inside the curved labyrinth corridor.
+ */
+export function buildHilbertPlaybackEntries(
+  model: HilbertLabyrinthModel,
+  settings: ArtSettings,
+): PlaybackEntry[] {
+  const { nodes, cellSize } = model;
+  if (nodes.length === 0) return [];
+  const opts = settings.hilbert ?? { wallOpacity: 0.35, roundedCorners: true, showNodes: true };
+  const scale = clamp(settings.scale, 0.5, 1.8);
+  const spacing = clamp(settings.spacing, 0.5, 2.0);
+  const trackWidth = clamp(cellSize * (0.56 / Math.sqrt(spacing)) * scale, 2, cellSize * 0.84);
+
+  return nodes.map((node, idx) => {
+    const startIdx = Math.max(0, idx - 2);
+    const segments: string[] = [];
+    let totalLen = 0;
+
+    for (let k = startIdx; k <= idx; k += 1) {
+      const seg = buildHilbertNodeSegmentPath(nodes, k, opts.roundedCorners);
+      totalLen += seg.length;
+      if (k === startIdx) {
+        segments.push(seg.d);
+      } else {
+        // Strip leading "M x y " so consecutive mid-to-mid segments form one seamless continuous ribbon
+        const rest = seg.d.replace(/^M\s+[-0-9.]+\s+[-0-9.]+\s+/, '');
+        segments.push(rest);
+      }
+    }
+
+    const activeSeg = buildHilbertNodeSegmentPath(nodes, idx, opts.roundedCorners);
+    const ribbonPaths: RibbonPathGeometry[] = [
+      // Index 0: trailing continuous 3-segment snake body for the sliding comet
+      {
+        d: segments.join(' '),
+        length: Math.max(8, totalLen),
+        width: trackWidth,
+        color: node.color,
+      },
+      // Index 1: exact active residue corridor segment for crisp illuminated ribbon highlight
+      {
+        d: activeSeg.d,
+        length: Math.max(6, activeSeg.length),
+        width: trackWidth,
+        color: node.color,
+      },
+    ];
+
+    return {
+      seqIndex: node.index,
+      residue: node.residue,
+      cx: node.x,
+      cy: node.y,
+      size: node.size,
+      color: node.color,
+      ribbonPaths,
+    };
+  });
 }
 
 export function renderHilbertLabyrinth(model: HilbertLabyrinthModel, settings: ArtSettings): ReactNode[] {

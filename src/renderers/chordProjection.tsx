@@ -536,14 +536,32 @@ export function buildChordPlaybackEntries(model: ChordProjectionModel): Playback
   const padAngle = Math.min(segAngle * 0.14, 0.008);
 
   return nodes.map((n, idx) => {
-    const links = linksByNode[idx];
-    if (links.length > 1) {
-      links.sort((x, y) => {
+    const directLinks = linksByNode[idx];
+    if (directLinks.length > 1) {
+      directLinks.sort((x, y) => {
         if (x.kind === 'disulfide' && y.kind !== 'disulfide') return -1;
         if (y.kind === 'disulfide' && x.kind !== 'disulfide') return 1;
         return y.weight - x.weight;
       });
     }
+
+    // If a residue on a dense protein has no direct chord in the plotted subset,
+    // resonate the nearest 1-2 chords within +/- 4 positions along the ring so every note plucks the interior harp!
+    let effectiveLinks = directLinks.slice(0, 7);
+    if (effectiveLinks.length === 0 && chords.length > 0) {
+      for (let dist = 1; dist <= 4 && effectiveLinks.length < 2; dist += 1) {
+        const candidates = [idx - dist, idx + dist];
+        for (const nb of candidates) {
+          if (nb < 0 || nb >= nodes.length) continue;
+          const nbLinks = linksByNode[nb];
+          if (nbLinks && nbLinks.length > 0) {
+            effectiveLinks.push(nbLinks[0]);
+            if (effectiveLinks.length >= 2) break;
+          }
+        }
+      }
+    }
+
     const wedgePath =
       ringStyle === 'arc'
         ? annularWedgePath(
@@ -564,7 +582,15 @@ export function buildChordPlaybackEntries(model: ChordProjectionModel): Playback
       size: Math.max(16, n.size),
       color: n.color,
       wedgePath,
-      chordLinks: links.length > 0 ? links.slice(0, 7) : undefined,
+      chordLinks: effectiveLinks.length > 0 ? effectiveLinks : undefined,
+      chordContext: {
+        cx,
+        cy,
+        innerRadius,
+        outerRadius,
+        angle: n.angle,
+        ringStyle,
+      },
     };
   });
 }
