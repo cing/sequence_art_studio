@@ -14,6 +14,8 @@ const LOOKAHEAD = 0.16;
 const TRAIL_LENGTH = 4;
 const BRIDGE_STEPS = 16;
 const LONG_BRIDGE_STEPS = 32;
+/** Max BPM change per 16th-note step (~5 BPM per bar) for imperceptible DJ pitch-fader ramps */
+export const MAX_BPM_SLEW_PER_STEP = 0.32;
 
 interface ScheduledVisual {
   entry: PlaybackEntry | null;
@@ -69,19 +71,25 @@ export function computeBridgeSteps(currentBpm: number | null, targetBpm: number)
 }
 
 /**
- * Smooth DJ pitch-fader tempo interpolation per 16th-note step with optional slew-rate cap
- * so the tempo ramps gradually without audible lurches.
+ * Smooth DJ pitch-fader tempo interpolation per 16th-note step with a gentle slew-rate cap
+ * (~5 BPM per bar by default) so transitioning to a slower or faster song glides gradually
+ * across bars instead of jumping abruptly.
  */
 export function interpolateBpmStep(
   currentBpm: number,
   targetBpm: number,
-  alpha = 0.16,
-  maxStepDelta?: number,
+  alpha = 0.08,
+  maxStepDelta: number = MAX_BPM_SLEW_PER_STEP,
 ): number {
   const diff = targetBpm - currentBpm;
-  if (Math.abs(diff) < 0.25) return targetBpm;
+  if (Math.abs(diff) <= 0.18) return targetBpm;
   let step = diff * alpha;
-  if (typeof maxStepDelta === 'number' && maxStepDelta > 0) {
+  if (maxStepDelta > 0) {
+    // Keep a gentle floor speed when very close so ramps finish cleanly instead of crawling forever
+    const minStep = Math.min(Math.abs(diff), 0.12);
+    if (Math.abs(step) < minStep) {
+      step = Math.sign(diff) * minStep;
+    }
     step = Math.max(-maxStepDelta, Math.min(maxStepDelta, step));
   }
   return currentBpm + step;
@@ -198,6 +206,8 @@ export function useSonification(
   const [strikeId, setStrikeId] = useState(0);
   const [strikeDuration, setStrikeDuration] = useState(0.45);
   const [activeDrumHits, setActiveDrumHits] = useState<DrumVoice[]>([]);
+  const [liveBpm, setLiveBpm] = useState<number | null>(null);
+  const lastReportedBpmRef = useRef<number | null>(null);
 
   const engineRef = useRef<SequenceAudioEngine | null>(null);
   const rafRef = useRef<number>(0);
@@ -278,7 +288,6 @@ export function useSonification(
         bridgeNeedsAudioTriggerRef.current = true;
       }
       audioIndexRef.current = 0;
-      drumStepRef.current = 0;
       chordStepRef.current = 0;
       visualQueueRef.current = [];
       activeVisualIndexRef.current = -1;
@@ -340,6 +349,8 @@ export function useSonification(
       visualQueueRef.current = [];
       activeVisualIndexRef.current = -1;
       currentBpmRef.current = null;
+      lastReportedBpmRef.current = null;
+      setLiveBpm(null);
       bridgeStepsRemainingRef.current = 0;
       bridgeNeedsAudioTriggerRef.current = false;
       return;
@@ -357,6 +368,9 @@ export function useSonification(
     if (initPalette) {
       const startBpm = getEffectiveMoodBpm(initPalette.bpm, moodRef.current);
       currentBpmRef.current = startBpm;
+      const roundedStart = Math.round(startBpm);
+      lastReportedBpmRef.current = roundedStart;
+      setLiveBpm(roundedStart);
       engine.setTempo(startBpm);
     }
 
@@ -391,18 +405,17 @@ export function useSonification(
       while (nextNoteTimeRef.current < now + LOOKAHEAD) {
         const stepNum = drumStepRef.current % 16;
 
-        // Smooth DJ pitch-fader tempo glide with slew-rate limit (<= 1.1 BPM per 16th step)
+        // Gradual DJ pitch-fader tempo glide (~5 BPM/bar max) so song/mood shifts ramp effortlessly
         const prevBpm = currentBpmRef.current;
-        const inBridgeNow = bridgeStepsRemainingRef.current > 0;
-        const smoothBpm = interpolateBpmStep(
-          prevBpm,
-          targetBpm,
-          inBridgeNow ? 0.12 : 0.16,
-          inBridgeNow ? 1.15 : 0.9,
-        );
+        const smoothBpm = interpolateBpmStep(prevBpm, targetBpm, 0.08, MAX_BPM_SLEW_PER_STEP);
         currentBpmRef.current = smoothBpm;
-        if (Math.abs(smoothBpm - prevBpm) > 0.15) {
+        if (Math.abs(smoothBpm - prevBpm) > 0.08) {
           engine.setTempo(smoothBpm);
+        }
+        const roundedBpm = Math.round(smoothBpm);
+        if (lastReportedBpmRef.current !== roundedBpm) {
+          lastReportedBpmRef.current = roundedBpm;
+          setLiveBpm(roundedBpm);
         }
 
         const sixteenthSec = 60 / smoothBpm / 4;
@@ -698,6 +711,7 @@ export function useSonification(
     strikeDuration,
     activeDrumHits,
     palette,
+    liveBpm,
     toggle,
     play,
     stop,

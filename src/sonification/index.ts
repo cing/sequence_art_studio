@@ -5,6 +5,7 @@ export {
   computeBridgeSteps,
   interpolateBpmStep,
   computeBridgeMix,
+  MAX_BPM_SLEW_PER_STEP,
 } from './useSonification';
 export type { UseSonificationOptions, BridgeMixState } from './useSonification';
 export { SonificationHighlight } from './SonificationHighlight';

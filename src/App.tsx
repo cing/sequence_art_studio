@@ -394,6 +394,7 @@ function App() {
     strikeDuration,
     activeDrumHits,
     palette,
+    liveBpm,
     toggle: toggleSonification,
     play: playSonification,
     stop: stopSonification,
@@ -1229,6 +1230,7 @@ function App() {
         totalTracks={jukeboxPlaylist.length}
         sceneLabel={activeSceneLabel || fallbackScene.label}
         palette={palette}
+        liveBpm={liveBpm}
         currentEntry={currentEntry}
         codonEntries={codonEntries}
         recentTrail={recentTrail}
@@ -1352,6 +1354,7 @@ function App() {
           isPlaying={isPlaying}
           mood={mood}
           palette={palette}
+          liveBpm={liveBpm}
           currentEntry={currentEntry}
           codonEntries={codonEntries}
           recentTrail={recentTrail}

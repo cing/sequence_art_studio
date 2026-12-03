@@ -6,6 +6,7 @@ import { SHOWCASE_SPECIMENS, specimenToSequenceRecord } from '../lib/showcase-se
 import { validateSequenceForType } from '../lib/sequence-type';
 import {
   JUKEBOX_SCENES,
+  MAX_BPM_SLEW_PER_STEP,
   MOOD_TEMPO_LADDER,
   applyJukeboxScene,
   buildDrumPattern,
@@ -241,24 +242,34 @@ describe('sonification & jukebox engine', () => {
     expect(seenSchemes.size).toBeGreaterThanOrEqual(5);
   });
 
-  it('smoothly glides BPM and shapes DJ breakdown/build curves across a 16-step transition bridge', () => {
+  it('gradually lowers and raises BPM across bars without abrupt jumps and shapes DJ bridge curves', () => {
+    // Gradual ritardando: lowering from 112 BPM -> 84 BPM glides smoothly (~<= 0.32 BPM per 16th step)
+    const highBpm = 112;
+    const lowBpm = 84;
+    let bpm = highBpm;
+    for (let step = 0; step < 16; step += 1) {
+      const next = interpolateBpmStep(bpm, lowBpm);
+      expect(next).toBeLessThanOrEqual(bpm);
+      expect(bpm - next).toBeLessThanOrEqual(MAX_BPM_SLEW_PER_STEP + 1e-6);
+      bpm = next;
+    }
+    // After 1 bar (16 steps), tempo has eased down ~5 BPM rather than slamming straight to 84
+    expect(bpm).toBeGreaterThan(lowBpm + 18);
+    expect(bpm).toBeLessThan(highBpm - 3);
+
+    // Continuing across ~6 bars settles cleanly onto the exact target BPM
+    for (let step = 0; step < 110; step += 1) {
+      bpm = interpolateBpmStep(bpm, lowBpm);
+    }
+    expect(bpm).toBe(lowBpm);
+
+    // Accelerando from Ambient (72) -> Synthwave (108) also respects slew limit & extends bridge to 2 bars
     const startBpm = getEffectiveMoodBpm(100, 'ambient');
     const targetBpm = getEffectiveMoodBpm(100, 'synthwave');
     expect(targetBpm).toBeGreaterThan(startBpm + 25);
-
-    let bpm = startBpm;
-    for (let step = 0; step < 16; step += 1) {
-      const next = interpolateBpmStep(bpm, targetBpm, 0.16);
-      expect(next).toBeGreaterThanOrEqual(bpm);
-      expect(next).toBeLessThanOrEqual(targetBpm);
-      bpm = next;
-    }
-    expect(bpm).toBeGreaterThan(startBpm + (targetBpm - startBpm) * 0.85);
-
-    // Slew-rate limit caps per-step BPM delta and large manual jumps extend to a 2-bar (32-step) bridge
     expect(computeBridgeSteps(96, 102)).toBe(16);
-    expect(computeBridgeSteps(72, 108)).toBe(32);
-    expect(interpolateBpmStep(72, 108, 0.25, 1.15)).toBeCloseTo(73.15, 2);
+    expect(computeBridgeSteps(startBpm, targetBpm)).toBe(32);
+    expect(interpolateBpmStep(72, 108)).toBeCloseTo(72 + MAX_BPM_SLEW_PER_STEP, 3);
 
     const earlyBridge = computeBridgeMix(14, 16);
     const lateBridge = computeBridgeMix(3, 16);

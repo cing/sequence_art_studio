@@ -6,6 +6,7 @@ import type { RenderOutput } from '../renderers';
 import { getSvgFilterId, renderSvgFinishDefs } from '../renderers/svgFilters';
 import {
   SonificationHighlight,
+  getEffectiveMoodBpm,
   type DrumVoice,
   type MoodCycleSetting,
   type PlaybackEntry,
@@ -62,6 +63,7 @@ interface JukeboxTvModeProps {
   totalTracks: number;
   sceneLabel: string;
   palette: SequencePalette | null;
+  liveBpm?: number | null;
   currentEntry: PlaybackEntry | null;
   codonEntries: PlaybackEntry[] | null;
   recentTrail: PlaybackEntry[];
@@ -109,6 +111,7 @@ export function JukeboxTvMode({
   totalTracks,
   sceneLabel,
   palette,
+  liveBpm,
   currentEntry,
   codonEntries,
   recentTrail,
@@ -294,7 +297,7 @@ export function JukeboxTvMode({
             <>
               <span>·</span>
               <span>
-                {palette.rootName} {palette.scaleName} · {palette.bpm} BPM
+                {palette.rootName} {palette.scaleName} · {liveBpm ?? Math.round(getEffectiveMoodBpm(palette.bpm, mood))} BPM
               </span>
             </>
           ) : null}

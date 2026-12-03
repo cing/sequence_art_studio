@@ -214,9 +214,9 @@ export class SequenceAudioEngine {
 
   setTempo(bpm: number): void {
     if (!this.ctx || !this.delayNode) return;
-    // Dotted-eighth echo synced to BPM
-    const dottedEighth = (60 / Math.max(60, bpm)) * 0.75;
-    this.delayNode.delayTime.setTargetAtTime(Math.min(1.0, dottedEighth), this.ctx.currentTime, 0.08);
+    // Dotted-eighth echo synced to BPM with slow time constant so gradual tempo ramps never warble
+    const dottedEighth = (60 / Math.max(55, bpm)) * 0.75;
+    this.delayNode.delayTime.setTargetAtTime(Math.min(1.0, dottedEighth), this.ctx.currentTime, 0.28);
   }
 
   playNote(
