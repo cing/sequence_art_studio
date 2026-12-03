@@ -1,8 +1,17 @@
 import { DrumEngine } from './drumEngine';
 import type { DrumVoice } from './drumPatterns';
 
-export type SynthTimbre = 'rhodes' | 'glass' | 'pluck' | 'synth_lead' | 'marimba' | 'harp';
-export type BassStyle = 'warm' | 'synth_saw';
+export type SynthTimbre =
+  | 'rhodes'
+  | 'glass'
+  | 'pluck'
+  | 'synth_lead'
+  | 'marimba'
+  | 'harp'
+  | 'kalimba'
+  | 'analog_arp'
+  | 'organ_stab';
+export type BassStyle = 'warm' | 'synth_saw' | 'deep_sub';
 
 function buildReverbImpulse(ctx: AudioContext, seconds = 2.4, decay = 2.8): AudioBuffer {
   const rate = ctx.sampleRate;
@@ -238,35 +247,51 @@ export class SequenceAudioEngine {
       synth_lead: 0.36,
       marimba: 0.58,
       harp: 0.46,
+      kalimba: 0.54,
+      analog_arp: 0.42,
+      organ_stab: 0.46,
     };
     const peak = velocity * peakGainByTimbre[timbre];
 
     const attack =
-      timbre === 'pluck' || timbre === 'marimba' || timbre === 'harp'
+      timbre === 'pluck' || timbre === 'marimba' || timbre === 'harp' || timbre === 'kalimba'
         ? 0.004
-        : timbre === 'synth_lead'
-          ? 0.009
+        : timbre === 'synth_lead' || timbre === 'analog_arp' || timbre === 'organ_stab'
+          ? 0.008
           : 0.012;
     const decay =
-      timbre === 'marimba'
-        ? Math.min(duration * 0.42, 0.11)
+      timbre === 'marimba' || timbre === 'kalimba'
+        ? Math.min(duration * 0.44, 0.13)
         : timbre === 'harp'
           ? Math.min(duration * 0.55, 0.22)
-          : timbre === 'pluck'
-            ? Math.min(duration * 0.45, 0.12)
-            : Math.min(duration * 0.4, 0.09);
+          : timbre === 'analog_arp'
+            ? Math.min(duration * 0.48, 0.14)
+            : timbre === 'pluck' || timbre === 'organ_stab'
+              ? Math.min(duration * 0.45, 0.12)
+              : Math.min(duration * 0.4, 0.09);
     const sustainRatio =
       timbre === 'marimba'
         ? 0.14
-        : timbre === 'pluck'
-          ? 0.22
-          : timbre === 'harp'
-            ? 0.28
-            : timbre === 'synth_lead'
-              ? 0.62
-              : 0.5;
+        : timbre === 'kalimba'
+          ? 0.2
+          : timbre === 'pluck' || timbre === 'analog_arp'
+            ? 0.24
+            : timbre === 'harp'
+              ? 0.28
+              : timbre === 'organ_stab'
+                ? 0.44
+                : timbre === 'synth_lead'
+                  ? 0.62
+                  : 0.5;
     const sustainLevel = Math.max(0.003, peak * sustainRatio);
-    const tailMult = timbre === 'harp' ? 2.4 : timbre === 'marimba' ? 1.3 : 1.6;
+    const tailMult =
+      timbre === 'harp'
+        ? 2.4
+        : timbre === 'kalimba'
+          ? 1.9
+          : timbre === 'marimba' || timbre === 'analog_arp'
+            ? 1.35
+            : 1.6;
     const releaseEnd = Math.max(startTime + attack + decay + 0.06, startTime + duration * tailMult);
 
     g.setValueAtTime(0.0001, startTime);
@@ -326,6 +351,26 @@ export class SequenceAudioEngine {
       osc2.frequency.value = freq * 2.0;
       blend.gain.setValueAtTime(0.34, startTime);
       blend.gain.exponentialRampToValueAtTime(0.06, releaseEnd);
+    } else if (timbre === 'kalimba') {
+      // Warm metallic thumb-piano tine (pure sine + quick 2.76x metallic tine ping)
+      osc1.type = 'sine';
+      osc2.type = 'sine';
+      osc2.frequency.value = freq * 2.76;
+      blend.gain.setValueAtTime(0.28, startTime);
+      blend.gain.exponentialRampToValueAtTime(0.004, startTime + 0.065);
+    } else if (timbre === 'analog_arp') {
+      // Berlin-school analog arpeggio pluck (warm triangle + slight detuned sawtooth)
+      osc1.type = 'triangle';
+      osc2.type = 'sawtooth';
+      osc2.frequency.value = freq * 1.003;
+      blend.gain.setValueAtTime(0.55, startTime);
+      blend.gain.exponentialRampToValueAtTime(0.14, releaseEnd);
+    } else if (timbre === 'organ_stab') {
+      // Classic deep-house warm Rhodes/M1 organ harmonic stab (fundamental + 2x drawbar)
+      osc1.type = 'sine';
+      osc2.type = 'triangle';
+      osc2.frequency.value = freq * 2.0;
+      blend.gain.value = 0.36;
     } else {
       // Warm Rhodes electric piano tone
       osc1.type = 'sine';
@@ -340,12 +385,20 @@ export class SequenceAudioEngine {
       filter.Q.value = 2.6;
       filter.frequency.setValueAtTime(4800, startTime);
       filter.frequency.exponentialRampToValueAtTime(1150, releaseEnd);
+    } else if (timbre === 'analog_arp') {
+      filter.Q.value = 3.4;
+      filter.frequency.setValueAtTime(3900, startTime);
+      filter.frequency.exponentialRampToValueAtTime(760, releaseEnd);
+    } else if (timbre === 'organ_stab') {
+      filter.Q.value = 1.4;
+      filter.frequency.setValueAtTime(2900, startTime);
+      filter.frequency.exponentialRampToValueAtTime(840, releaseEnd);
     } else if (timbre === 'harp') {
       filter.frequency.setValueAtTime(6200, startTime);
       filter.frequency.exponentialRampToValueAtTime(1800, releaseEnd);
-    } else if (timbre === 'marimba') {
-      filter.frequency.setValueAtTime(3400, startTime);
-      filter.frequency.exponentialRampToValueAtTime(900, releaseEnd);
+    } else if (timbre === 'marimba' || timbre === 'kalimba') {
+      filter.frequency.setValueAtTime(3600, startTime);
+      filter.frequency.exponentialRampToValueAtTime(980, releaseEnd);
     } else {
       filter.frequency.setValueAtTime(timbre === 'pluck' ? 5400 : 3200, startTime);
       filter.frequency.exponentialRampToValueAtTime(timbre === 'pluck' ? 1200 : 1050, releaseEnd);
@@ -411,20 +464,23 @@ export class SequenceAudioEngine {
     oscSub.frequency.value = freq;
 
     const oscWarm = this.ctx.createOscillator();
-    oscWarm.type = style === 'synth_saw' ? 'sawtooth' : 'triangle';
+    oscWarm.type = style === 'synth_saw' ? 'sawtooth' : style === 'deep_sub' ? 'sine' : 'triangle';
     oscWarm.frequency.value = style === 'synth_saw' ? freq * 1.005 : freq * 2;
 
     const warmGain = this.ctx.createGain();
-    warmGain.gain.value = style === 'synth_saw' ? 0.55 : 0.18;
+    warmGain.gain.value = style === 'synth_saw' ? 0.55 : style === 'deep_sub' ? 0.1 : 0.18;
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.value = style === 'synth_saw' ? 3.2 : 0.8;
-    filter.frequency.setValueAtTime(style === 'synth_saw' ? 980 : 420, startTime);
-    filter.frequency.exponentialRampToValueAtTime(style === 'synth_saw' ? 210 : 170, startTime + duration);
+    filter.Q.value = style === 'synth_saw' ? 3.2 : style === 'deep_sub' ? 1.2 : 0.8;
+    filter.frequency.setValueAtTime(style === 'synth_saw' ? 980 : style === 'deep_sub' ? 290 : 420, startTime);
+    filter.frequency.exponentialRampToValueAtTime(
+      style === 'synth_saw' ? 210 : style === 'deep_sub' ? 120 : 170,
+      startTime + duration,
+    );
 
     const gain = this.ctx.createGain();
-    const peak = velocity * (style === 'synth_saw' ? 0.3 : 0.36);
+    const peak = velocity * (style === 'synth_saw' ? 0.3 : style === 'deep_sub' ? 0.42 : 0.36);
     gain.gain.setValueAtTime(0.0001, startTime);
     gain.gain.linearRampToValueAtTime(peak, startTime + (style === 'synth_saw' ? 0.008 : 0.018));
     gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);

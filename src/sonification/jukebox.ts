@@ -367,33 +367,41 @@ export function generateRemixScene(
 export type MoodCycleSetting = 'off' | 'per_track' | '60' | '120' | '180';
 
 /**
- * All 8 musical styles ordered from lowest energy/tempo (0.72x) to highest energy/tempo (1.10x).
+ * All 12 musical styles ordered from lowest energy/tempo (0.72x) to highest energy/tempo (1.10x).
  */
 export const MOOD_TEMPO_LADDER: SonificationMood[] = [
   'ambient',
   'crystalline_harp',
   'lofi_jazz',
   'minimal',
+  'kalimba_zen',
+  'dub_chill',
   'downtempo',
+  'cosmic_arp',
   'marimba_polyrhythm',
+  'deep_house',
   'synthwave',
   'pulse',
 ];
 
 /**
- * Curated sonic-affinity transition graph grouping styles by both tempo AND texture
- * (ethereal/drumless -> warm organic groove -> electronic drive).
- * Prevents jarring timbre/rhythm shocks such as Minimal -> Neon Synthwave or Ambient -> Pulse.
+ * Curated 12-style sonic-affinity transition graph grouping styles by tempo AND texture
+ * (ethereal/drumless -> organic bridge -> warm groove -> analog/club drive).
+ * Every single edge stays within <= 12 BPM (at 100 base BPM) and shares sonic DNA.
  */
 export const MOOD_TRANSITION_GRAPH: Record<SonificationMood, readonly SonificationMood[]> = {
-  ambient: ['crystalline_harp', 'lofi_jazz', 'minimal'],
-  crystalline_harp: ['ambient', 'lofi_jazz', 'minimal'],
-  lofi_jazz: ['ambient', 'crystalline_harp', 'minimal', 'downtempo'],
-  minimal: ['crystalline_harp', 'lofi_jazz', 'downtempo', 'marimba_polyrhythm'],
-  downtempo: ['lofi_jazz', 'minimal', 'marimba_polyrhythm', 'pulse', 'synthwave'],
-  marimba_polyrhythm: ['minimal', 'downtempo', 'pulse'],
-  pulse: ['downtempo', 'marimba_polyrhythm', 'synthwave'],
-  synthwave: ['pulse', 'downtempo'],
+  ambient: ['crystalline_harp', 'lofi_jazz'],
+  crystalline_harp: ['ambient', 'lofi_jazz', 'minimal', 'kalimba_zen'],
+  lofi_jazz: ['ambient', 'crystalline_harp', 'minimal', 'kalimba_zen', 'dub_chill', 'downtempo'],
+  minimal: ['crystalline_harp', 'lofi_jazz', 'kalimba_zen', 'downtempo'],
+  kalimba_zen: ['crystalline_harp', 'minimal', 'lofi_jazz', 'dub_chill', 'marimba_polyrhythm'],
+  dub_chill: ['lofi_jazz', 'kalimba_zen', 'downtempo', 'cosmic_arp', 'deep_house'],
+  downtempo: ['lofi_jazz', 'dub_chill', 'cosmic_arp', 'marimba_polyrhythm', 'deep_house'],
+  cosmic_arp: ['dub_chill', 'downtempo', 'deep_house', 'synthwave', 'pulse'],
+  marimba_polyrhythm: ['kalimba_zen', 'downtempo', 'deep_house', 'pulse'],
+  deep_house: ['dub_chill', 'downtempo', 'cosmic_arp', 'marimba_polyrhythm', 'synthwave', 'pulse'],
+  synthwave: ['cosmic_arp', 'deep_house', 'pulse'],
+  pulse: ['cosmic_arp', 'marimba_polyrhythm', 'deep_house', 'synthwave'],
 };
 
 const MOOD_ENERGY_RANK: Record<SonificationMood, number> = {
@@ -401,26 +409,32 @@ const MOOD_ENERGY_RANK: Record<SonificationMood, number> = {
   crystalline_harp: 1,
   lofi_jazz: 2,
   minimal: 3,
-  downtempo: 4,
-  marimba_polyrhythm: 5,
-  synthwave: 6,
-  pulse: 7,
+  kalimba_zen: 4,
+  dub_chill: 5,
+  downtempo: 6,
+  cosmic_arp: 7,
+  marimba_polyrhythm: 8,
+  deep_house: 9,
+  synthwave: 10,
+  pulse: 11,
 };
 
 /**
- * Continuous DJ energy wave cycle for reference / fallback ordering.
+ * Continuous DJ energy wave cycle across all 12 styles for reference ordering.
  */
 export const MOOD_CYCLE_ORDER: SonificationMood[] = [
   'downtempo',
-  'marimba_polyrhythm',
-  'pulse',
+  'cosmic_arp',
+  'deep_house',
   'synthwave',
-  'downtempo',
+  'pulse',
+  'marimba_polyrhythm',
+  'kalimba_zen',
+  'dub_chill',
   'lofi_jazz',
   'minimal',
   'crystalline_harp',
   'ambient',
-  'lofi_jazz',
 ];
 
 export interface MoodStepResult {
@@ -447,7 +461,7 @@ export function pickNextMoodInWave(
   const curRank = MOOD_ENERGY_RANK[current] ?? 4;
 
   let dir: 1 | -1 = direction;
-  if (curRank >= 6) dir = -1;
+  if (curRank >= 10) dir = -1;
   else if (curRank <= 1) dir = 1;
 
   // Score each compatible neighbor by wave direction alignment + freshness (avoiding A -> B -> A)
@@ -487,7 +501,7 @@ export function pickNextMoodInWave(
   }
 
   let nextDir: 1 | -1 = dir;
-  if (chosen.candRank >= 6) nextDir = -1;
+  if (chosen.candRank >= 10) nextDir = -1;
   else if (chosen.candRank <= 1) nextDir = 1;
 
   return {

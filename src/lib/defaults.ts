@@ -108,14 +108,18 @@ export const SVG_FINISH_OPTIONS: Array<{ id: SvgFinishMode; label: string }> = [
 ];
 
 export const SONIFICATION_MOOD_OPTIONS: Array<{ id: SonificationMood; label: string }> = [
-  { id: 'downtempo', label: 'Downtempo Groove' },
-  { id: 'lofi_jazz', label: 'Lo-Fi Jazz Keys' },
   { id: 'ambient', label: 'Ambient Drift' },
-  { id: 'synthwave', label: 'Neon Synthwave' },
-  { id: 'marimba_polyrhythm', label: 'Marimba Polyrhythm' },
   { id: 'crystalline_harp', label: 'Crystalline Harp' },
-  { id: 'pulse', label: 'Pulse Electronic' },
+  { id: 'lofi_jazz', label: 'Lo-Fi Jazz Keys' },
   { id: 'minimal', label: 'Minimal Plucked' },
+  { id: 'kalimba_zen', label: 'Kalimba Zen' },
+  { id: 'dub_chill', label: 'Dub Chill' },
+  { id: 'downtempo', label: 'Downtempo Groove' },
+  { id: 'cosmic_arp', label: 'Cosmic Arpeggio' },
+  { id: 'marimba_polyrhythm', label: 'Marimba Polyrhythm' },
+  { id: 'deep_house', label: 'Deep House' },
+  { id: 'synthwave', label: 'Neon Synthwave' },
+  { id: 'pulse', label: 'Pulse Electronic' },
 ];
 
 export const DEFAULT_PROTEIN_SCHEME_ID = 'protein_risograph';

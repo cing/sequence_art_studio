@@ -51,8 +51,12 @@ const TEMPO_MULT_BY_MOOD: Record<SonificationMood, number> = {
   crystalline_harp: 0.78,
   lofi_jazz: 0.84,
   minimal: 0.88,
+  kalimba_zen: 0.9,
+  dub_chill: 0.92,
   downtempo: 0.96,
+  cosmic_arp: 1.0,
   marimba_polyrhythm: 1.02,
+  deep_house: 1.04,
   synthwave: 1.08,
   pulse: 1.1,
 };
@@ -159,16 +163,22 @@ export function shouldPlayMelodyStep(mood: SonificationMood, stepNum: number): b
       return s % 4 === 0;
     case 'ambient':
       return s === 0 || s === 6 || s === 10;
-    case 'downtempo':
-      return s % 2 === 0;
+    case 'dub_chill':
+      return s === 0 || s === 3 || s === 7 || s === 10 || s === 14;
+    case 'kalimba_zen':
+      return s === 0 || s === 2 || s === 6 || s === 8 || s === 11 || s === 14;
     case 'lofi_jazz':
       return s === 0 || s === 3 || s === 6 || s === 8 || s === 11 || s === 14;
-    case 'synthwave':
-      return s % 2 === 0;
+    case 'deep_house':
+      return s === 0 || s === 3 || s === 6 || s === 8 || s === 11 || s === 14;
     case 'marimba_polyrhythm':
       return s === 0 || s === 3 || s === 6 || s === 9 || s === 12 || s === 14;
     case 'crystalline_harp':
       return s === 0 || s === 2 || s === 4 || s === 8 || s === 10 || s === 12;
+    case 'downtempo':
+    case 'cosmic_arp':
+    case 'synthwave':
+      return s % 2 === 0;
     case 'pulse':
       return s % 2 === 0 || s === 3 || s === 11;
   }
@@ -178,6 +188,10 @@ function pickTimbre(residue: string, seqType: SequenceType, mood: SonificationMo
   const ch = residue.toUpperCase();
   if (mood === 'minimal') return 'pluck';
   if (mood === 'lofi_jazz') return 'rhodes';
+  if (mood === 'dub_chill') return AROMATIC_RESIDUES.has(ch) ? 'glass' : 'rhodes';
+  if (mood === 'kalimba_zen') return AROMATIC_RESIDUES.has(ch) ? 'harp' : 'kalimba';
+  if (mood === 'cosmic_arp') return AROMATIC_RESIDUES.has(ch) ? 'glass' : 'analog_arp';
+  if (mood === 'deep_house') return CHARGED_RESIDUES.has(ch) ? 'rhodes' : 'organ_stab';
   if (mood === 'synthwave') return 'synth_lead';
   if (mood === 'marimba_polyrhythm') return 'marimba';
   if (mood === 'crystalline_harp') return AROMATIC_RESIDUES.has(ch) ? 'glass' : 'harp';
@@ -436,11 +450,13 @@ export function useSonification(
         const activeMood = bridge.inBridge && !bridge.useIncomingStyle ? bridgeFromMoodRef.current : targetMood;
 
         const effectiveSwing =
-          activeMood === 'lofi_jazz'
-            ? Math.max(0.28, curPalette.swingAmount + 0.14)
-            : activeMood === 'synthwave'
-              ? 0
-              : curPalette.swingAmount;
+          activeMood === 'lofi_jazz' || activeMood === 'dub_chill'
+            ? Math.max(0.26, curPalette.swingAmount + 0.12)
+            : activeMood === 'deep_house'
+              ? Math.max(0.18, curPalette.swingAmount + 0.06)
+              : activeMood === 'synthwave' || activeMood === 'cosmic_arp'
+                ? 0
+                : curPalette.swingAmount;
         const swingOffset = stepNum % 2 === 1 ? effectiveSwing * sixteenthSec : 0;
         const noteTime = nextNoteTimeRef.current + swingOffset;
 
@@ -452,20 +468,36 @@ export function useSonification(
             const { bassHz, padHz } = getScaleChordFrequencies(curPalette, degree);
             if (activeMood !== 'marimba_polyrhythm') {
               const padVel =
-                activeMood === 'ambient' || activeMood === 'crystalline_harp'
+                activeMood === 'ambient' || activeMood === 'crystalline_harp' || activeMood === 'cosmic_arp'
                   ? 0.78
-                  : activeMood === 'synthwave'
-                    ? 0.68
-                    : 0.56;
+                  : activeMood === 'synthwave' || activeMood === 'dub_chill'
+                    ? 0.66
+                    : activeMood === 'kalimba_zen'
+                      ? 0.48
+                      : 0.56;
               engine.playPadChord(padHz, padVel, sixteenthSec * 16, nextNoteTimeRef.current);
             }
             if (activeMood !== 'crystalline_harp' && bridge.allowBass) {
-              const bassStyle = activeMood === 'synthwave' ? 'synth_saw' : 'warm';
-              const bassVel = activeMood === 'pulse' || activeMood === 'synthwave' ? 0.74 : 0.52;
+              const bassStyle =
+                activeMood === 'synthwave'
+                  ? 'synth_saw'
+                  : activeMood === 'dub_chill' || activeMood === 'deep_house' || activeMood === 'cosmic_arp'
+                    ? 'deep_sub'
+                    : 'warm';
+              const bassVel =
+                activeMood === 'pulse' || activeMood === 'synthwave' || activeMood === 'dub_chill' || activeMood === 'deep_house'
+                  ? 0.74
+                  : activeMood === 'kalimba_zen'
+                    ? 0.42
+                    : 0.54;
               engine.playBass(
                 bassHz,
                 bassVel,
-                activeMood === 'synthwave' ? sixteenthSec * 1.9 : sixteenthSec * 6,
+                activeMood === 'synthwave'
+                  ? sixteenthSec * 1.9
+                  : activeMood === 'dub_chill'
+                    ? sixteenthSec * 7.5
+                    : sixteenthSec * 5.5,
                 nextNoteTimeRef.current,
                 bassStyle,
               );
@@ -473,22 +505,29 @@ export function useSonification(
           }
           chordStepRef.current += 1;
         } else if (bridge.allowBass) {
+          const prevDegree = chordProg[Math.max(0, chordStepRef.current - 1) % chordProg.length];
           if (activeMood === 'synthwave' && stepNum % 2 === 0) {
-            const prevDegree = chordProg[Math.max(0, chordStepRef.current - 1) % chordProg.length];
             const { bassHz } = getScaleChordFrequencies(curPalette, prevDegree);
             const octMult = stepNum % 4 === 2 ? 2 : 1;
             engine.playBass(bassHz * octMult, 0.58, sixteenthSec * 1.8, nextNoteTimeRef.current, 'synth_saw');
+          } else if (activeMood === 'deep_house' && (stepNum === 3 || stepNum === 6 || stepNum === 10 || stepNum === 14)) {
+            const { bassHz } = getScaleChordFrequencies(curPalette, prevDegree);
+            const houseMult = stepNum === 6 ? 1.5 : stepNum === 14 ? 1.122 : 1;
+            engine.playBass(bassHz * houseMult, 0.62, sixteenthSec * 2.6, noteTime, 'deep_sub');
+          } else if (activeMood === 'dub_chill' && (stepNum === 6 || stepNum === 11)) {
+            const { bassHz } = getScaleChordFrequencies(curPalette, prevDegree);
+            engine.playBass(bassHz * (stepNum === 11 ? 1.5 : 1), 0.64, sixteenthSec * 5.2, noteTime, 'deep_sub');
+          } else if (activeMood === 'cosmic_arp' && stepNum % 4 === 0) {
+            const { bassHz } = getScaleChordFrequencies(curPalette, prevDegree);
+            engine.playBass(bassHz, 0.54, sixteenthSec * 3.4, nextNoteTimeRef.current, 'deep_sub');
           } else if (activeMood === 'lofi_jazz' && (stepNum === 6 || stepNum === 10 || stepNum === 14)) {
-            const prevDegree = chordProg[Math.max(0, chordStepRef.current - 1) % chordProg.length];
             const { bassHz } = getScaleChordFrequencies(curPalette, prevDegree);
             const walkMult = stepNum === 6 ? 1.122 : stepNum === 10 ? 1.335 : 1.498;
             engine.playBass(bassHz * walkMult, 0.46, sixteenthSec * 3.2, noteTime, 'warm');
           } else if (activeMood === 'marimba_polyrhythm' && stepNum === 9) {
-            const prevDegree = chordProg[Math.max(0, chordStepRef.current - 1) % chordProg.length];
             const { bassHz } = getScaleChordFrequencies(curPalette, prevDegree);
             engine.playBass(bassHz * 1.5, 0.44, sixteenthSec * 4, noteTime, 'warm');
           } else if ((stepNum === 6 || stepNum === 10) && (activeMood === 'downtempo' || activeMood === 'pulse')) {
-            const prevDegree = chordProg[Math.max(0, chordStepRef.current - 1) % chordProg.length];
             const { bassHz } = getScaleChordFrequencies(curPalette, prevDegree);
             engine.playBass(bassHz * (stepNum === 10 ? 1.5 : 1), 0.42, sixteenthSec * 3.5, noteTime, 'warm');
           }
@@ -528,11 +567,13 @@ export function useSonification(
               ? baseDur * 2.1
               : activeMood === 'ambient' || activeMood === 'crystalline_harp'
                 ? baseDur * 2.5
-                : activeMood === 'minimal' || activeMood === 'lofi_jazz'
-                  ? baseDur * 1.8
-                  : activeMood === 'marimba_polyrhythm'
-                    ? baseDur * 1.05
-                    : baseDur * 1.25;
+                : activeMood === 'dub_chill' || activeMood === 'kalimba_zen'
+                  ? baseDur * 2.0
+                  : activeMood === 'minimal' || activeMood === 'lofi_jazz'
+                    ? baseDur * 1.8
+                    : activeMood === 'marimba_polyrhythm' || activeMood === 'cosmic_arp'
+                      ? baseDur * 1.05
+                      : baseDur * 1.25;
           const timbre = pickTimbre(struckEntry.residue, curSeqType, activeMood);
           const pan = (((idx % 9) / 8) - 0.5) * 0.65;
 
@@ -567,6 +608,64 @@ export function useSonification(
             engine.playDrumHit('closedHH', 0.42 * duck, nextNoteTimeRef.current);
             drumHitsForStep.push('closedHH');
           }
+        } else if (activeMood === 'deep_house') {
+          if (stepNum % 4 === 0 && (!bridge.inBridge || bridge.useIncomingStyle)) {
+            const v = 0.78 * duck;
+            engine.playDrumHit('kick', v, nextNoteTimeRef.current);
+            drumHitsForStep.push('kick');
+            beatImpulse = Math.max(beatImpulse, v);
+          }
+          if ((stepNum === 4 || stepNum === 12) && !bridge.inBridge) {
+            const v = 0.56 * duck;
+            engine.playDrumHit('snare', v, nextNoteTimeRef.current);
+            drumHitsForStep.push('snare');
+            beatImpulse = Math.max(beatImpulse, v * 0.65);
+          }
+          if (stepNum % 4 === 2) {
+            const hat: DrumVoice = stepNum === 6 || stepNum === 14 ? 'openHH' : 'closedHH';
+            engine.playDrumHit(hat, 0.42 * duck, noteTime);
+            drumHitsForStep.push(hat);
+          }
+        } else if (activeMood === 'dub_chill') {
+          if ((stepNum === 0 || stepNum === 10) && !bridge.inBridge) {
+            const v = 0.74 * duck;
+            engine.playDrumHit('kick', v, noteTime);
+            drumHitsForStep.push('kick');
+            beatImpulse = Math.max(beatImpulse, v);
+          }
+          if (stepNum === 8 && !bridge.inBridge) {
+            const v = 0.58 * duck;
+            engine.playDrumHit('snare', v, noteTime);
+            drumHitsForStep.push('snare');
+            beatImpulse = Math.max(beatImpulse, v * 0.75);
+          }
+          if (stepNum === 2 || stepNum === 6 || stepNum === 12 || stepNum === 14) {
+            const hat: DrumVoice = stepNum === 14 ? 'openHH' : 'closedHH';
+            engine.playDrumHit(hat, 0.3 * duck, noteTime);
+            drumHitsForStep.push(hat);
+          }
+        } else if (activeMood === 'kalimba_zen') {
+          if (stepNum === 0 && !bridge.inBridge) {
+            const v = 0.38 * duck;
+            engine.playDrumHit('kick', v, noteTime);
+            drumHitsForStep.push('kick');
+            beatImpulse = Math.max(beatImpulse, v * 0.6);
+          }
+          if (stepNum === 4 || stepNum === 10 || stepNum === 14) {
+            engine.playDrumHit('closedHH', 0.24 * duck, noteTime);
+            drumHitsForStep.push('closedHH');
+          }
+        } else if (activeMood === 'cosmic_arp') {
+          if (stepNum === 0 && !bridge.inBridge) {
+            const v = 0.44 * duck;
+            engine.playDrumHit('kick', v, nextNoteTimeRef.current);
+            drumHitsForStep.push('kick');
+            beatImpulse = Math.max(beatImpulse, v * 0.65);
+          }
+          if (stepNum % 4 === 2) {
+            engine.playDrumHit('closedHH', 0.28 * duck, nextNoteTimeRef.current);
+            drumHitsForStep.push('closedHH');
+          }
         } else if (activeMood === 'lofi_jazz') {
           if ((stepNum === 0 || stepNum === 10) && !bridge.inBridge) {
             const v = 0.62 * duck;
@@ -591,11 +690,15 @@ export function useSonification(
             minimal: 0,
             crystalline_harp: 0,
             ambient: 0.26,
+            kalimba_zen: 0.28,
+            cosmic_arp: 0.32,
             marimba_polyrhythm: 0.38,
-            downtempo: 0.7,
-            pulse: 0.95,
             lofi_jazz: 0.5,
+            dub_chill: 0.58,
+            downtempo: 0.7,
+            deep_house: 0.78,
             synthwave: 0.85,
+            pulse: 0.95,
           };
           const drumScale = drumScaleByMood[activeMood] * duck;
 

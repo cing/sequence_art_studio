@@ -105,30 +105,25 @@ describe('sonification & jukebox engine', () => {
     }
   });
 
-  it('paces melody strikes cleanly across all 8 musical styles for 1-to-1 visual-audio synchronization', () => {
-    const countStrikes = (
-      mood:
-        | 'minimal'
-        | 'ambient'
-        | 'downtempo'
-        | 'lofi_jazz'
-        | 'synthwave'
-        | 'marimba_polyrhythm'
-        | 'crystalline_harp'
-        | 'pulse',
-    ) => Array.from({ length: 16 }, (_, s) => shouldPlayMelodyStep(mood, s)).filter(Boolean).length;
+  it('paces melody strikes cleanly across all 12 musical styles for 1-to-1 visual-audio synchronization', () => {
+    const countStrikes = (mood: (typeof MOOD_TEMPO_LADDER)[number]) =>
+      Array.from({ length: 16 }, (_, s) => shouldPlayMelodyStep(mood, s)).filter(Boolean).length;
 
-    expect(countStrikes('minimal')).toBe(4);
     expect(countStrikes('ambient')).toBe(3);
+    expect(countStrikes('minimal')).toBe(4);
+    expect(countStrikes('dub_chill')).toBe(5);
     expect(countStrikes('lofi_jazz')).toBe(6);
+    expect(countStrikes('kalimba_zen')).toBe(6);
+    expect(countStrikes('deep_house')).toBe(6);
     expect(countStrikes('marimba_polyrhythm')).toBe(6);
     expect(countStrikes('crystalline_harp')).toBe(6);
     expect(countStrikes('downtempo')).toBe(8);
+    expect(countStrikes('cosmic_arp')).toBe(8);
     expect(countStrikes('synthwave')).toBe(8);
     expect(countStrikes('pulse')).toBe(10);
   });
 
-  it('walks the sonic-affinity mood graph semi-randomly with zero jarring timbre/tempo jumps', () => {
+  it('walks the 12-style sonic-affinity mood graph semi-randomly with <= 12 BPM per edge', () => {
     // Structural guardrails against jarring transitions
     expect(MOOD_TRANSITION_GRAPH.minimal).not.toContain('synthwave');
     expect(MOOD_TRANSITION_GRAPH.minimal).not.toContain('pulse');
@@ -136,28 +131,37 @@ describe('sonification & jukebox engine', () => {
     expect(MOOD_TRANSITION_GRAPH.ambient).not.toContain('pulse');
     expect(MOOD_TRANSITION_GRAPH.crystalline_harp).not.toContain('synthwave');
     expect(MOOD_TRANSITION_GRAPH.crystalline_harp).not.toContain('pulse');
-    expect(MOOD_TRANSITION_GRAPH.synthwave).toEqual(['pulse', 'downtempo']);
+    expect(MOOD_TRANSITION_GRAPH.synthwave).toEqual(['cosmic_arp', 'deep_house', 'pulse']);
 
-    // Tempo ladder remains ordered from ambient -> pulse
+    // Tempo ladder has all 12 styles strictly ordered from ambient -> pulse
+    expect(MOOD_TEMPO_LADDER.length).toBe(12);
     for (let i = 1; i < MOOD_TEMPO_LADDER.length; i += 1) {
       expect(getEffectiveMoodBpm(100, MOOD_TEMPO_LADDER[i])).toBeGreaterThan(
         getEffectiveMoodBpm(100, MOOD_TEMPO_LADDER[i - 1]),
       );
     }
 
-    // Semi-random walk (both normal & shuffle) stays strictly inside compatible neighbors & visits all 8 styles
+    // Every single allowed edge in the 12-style graph stays within <= 12 BPM at 100 base BPM
+    for (const fromMood of MOOD_TEMPO_LADDER) {
+      for (const toMood of MOOD_TRANSITION_GRAPH[fromMood]) {
+        const delta = Math.abs(getEffectiveMoodBpm(100, toMood) - getEffectiveMoodBpm(100, fromMood));
+        expect(delta, `${fromMood} -> ${toMood} delta`).toBeLessThanOrEqual(12.1);
+      }
+    }
+
+    // Semi-random walk (both normal & shuffle) stays strictly inside compatible neighbors & visits all 12 styles
     for (const shuffleMode of [false, true]) {
       let cur: (typeof MOOD_TEMPO_LADDER)[number] = 'downtempo';
       let dir: 1 | -1 = 1;
       const recent: Array<(typeof MOOD_TEMPO_LADDER)[number]> = [];
       const visited = new Set<(typeof MOOD_TEMPO_LADDER)[number]>([cur]);
 
-      for (let step = 1; step <= 80; step += 1) {
+      for (let step = 1; step <= 140; step += 1) {
         const res = pickNextMoodInWave(cur, dir, shuffleMode, step * 13, recent);
         expect(MOOD_TRANSITION_GRAPH[cur]).toContain(res.mood);
         expect(res.mood).not.toBe(cur);
         const bpmDelta = Math.abs(getEffectiveMoodBpm(100, res.mood) - getEffectiveMoodBpm(100, cur));
-        expect(bpmDelta).toBeLessThanOrEqual(16.1);
+        expect(bpmDelta).toBeLessThanOrEqual(12.1);
 
         recent.push(cur);
         if (recent.length > 6) recent.shift();
@@ -166,7 +170,7 @@ describe('sonification & jukebox engine', () => {
         dir = res.direction;
       }
 
-      expect(visited.size).toBe(8);
+      expect(visited.size).toBe(12);
     }
 
     expect(MOOD_TRANSITION_GRAPH.downtempo).toContain(pickNextMood('downtempo', false, 1));

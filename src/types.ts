@@ -64,7 +64,11 @@ export type SonificationMood =
   | 'lofi_jazz'
   | 'synthwave'
   | 'marimba_polyrhythm'
-  | 'crystalline_harp';
+  | 'crystalline_harp'
+  | 'kalimba_zen'
+  | 'dub_chill'
+  | 'cosmic_arp'
+  | 'deep_house';
 
 export interface ResidueStyle {
   color: string;
