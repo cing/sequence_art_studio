@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { ArtSettings, SequenceRecord, ShaderMode, SonificationMood } from '../types';
+import { isDarkHex } from '../lib/color-utils';
 import { getModeLabel, sequenceUnit, SONIFICATION_MOOD_OPTIONS } from '../lib/defaults';
 import type { RenderOutput } from '../renderers';
 import { getSvgFilterId, renderSvgFinishDefs } from '../renderers/svgFilters';
@@ -52,6 +53,7 @@ interface JukeboxTvModeProps {
   moodCycle: MoodCycleSetting;
   volume: number;
   shuffle: boolean;
+  remixMode: boolean;
   autoCycle: boolean;
   endlessDiscovery: boolean;
   discoveringProteins: boolean;
@@ -77,6 +79,7 @@ interface JukeboxTvModeProps {
   onChangeMoodCycle: (cycle: MoodCycleSetting) => void;
   onChangeVolume: (vol: number) => void;
   onToggleShuffle: () => void;
+  onToggleRemix: () => void;
   onToggleAutoCycle: () => void;
   onToggleEndlessDiscovery: () => void;
   onChangeStyleInterval: (sec: number) => void;
@@ -97,6 +100,7 @@ export function JukeboxTvMode({
   moodCycle,
   volume,
   shuffle,
+  remixMode,
   autoCycle,
   endlessDiscovery,
   discoveringProteins,
@@ -122,6 +126,7 @@ export function JukeboxTvMode({
   onChangeMoodCycle,
   onChangeVolume,
   onToggleShuffle,
+  onToggleRemix,
   onToggleAutoCycle,
   onToggleEndlessDiscovery,
   onChangeStyleInterval,
@@ -204,11 +209,13 @@ export function JukeboxTvMode({
     : 'bioluminescent_caustics';
   const filterId = getSvgFilterId(artSettings.svgFinish, `${uid}-tv`);
 
+  const isDarkScene = isDarkHex(artSettings.canvasBg);
   const activeMoodLabel = SONIFICATION_MOOD_OPTIONS.find((opt) => opt.id === mood)?.label ?? mood;
 
   return (
     <div
-      className={`jukebox-tv-stage${controlsVisible ? '' : ' cursor-hidden'}`}
+      className={`jukebox-tv-stage${isDarkScene ? '' : ' daylight'}${controlsVisible ? '' : ' cursor-hidden'}`}
+      style={{ backgroundColor: artSettings.canvasBg }}
       onMouseMove={wakeControls}
       onPointerDown={wakeControls}
       role="region"
@@ -217,7 +224,7 @@ export function JukeboxTvMode({
       <ShaderBackdrop
         mode={shaderMode}
         colors={shaderColors}
-        darkMode
+        darkMode={isDarkScene}
         layer="backdrop"
         beatEnergyRef={beatEnergyRef}
         melodyEnergyRef={melodyEnergyRef}
@@ -245,19 +252,19 @@ export function JukeboxTvMode({
               strikeId={strikeId}
               strikeDuration={strikeDuration}
               drumHits={activeDrumHits}
-              darkCanvas
+              darkCanvas={isDarkScene}
             />
           </svg>
           {artSettings.shaderOverlay !== false ? (
             <ShaderBackdrop
               mode={shaderMode}
               colors={shaderColors}
-              darkMode
+              darkMode={isDarkScene}
               layer="overlay"
               beatEnergyRef={beatEnergyRef}
               melodyEnergyRef={melodyEnergyRef}
               activePointRef={activePointRef}
-              className="art-shader-overlay dark"
+              className={`art-shader-overlay ${isDarkScene ? 'dark' : 'light'}`}
             />
           ) : null}
         </div>
@@ -314,7 +321,15 @@ export function JukeboxTvMode({
             ⏭
           </button>
           <button type="button" className="tv-btn" onClick={onNextStyle} title="Morph visual style now (S)">
-            Next Style
+            {remixMode ? 'Remix Now' : 'Next Style'}
+          </button>
+          <button
+            type="button"
+            className={`tv-btn${remixMode ? ' active' : ''}`}
+            onClick={onToggleRemix}
+            title="Remix Mode: randomly combine modes, variants, palettes, shaders, and daylight/darkroom plates (R)"
+          >
+            {remixMode ? 'Remix On' : 'Curated'}
           </button>
         </div>
 

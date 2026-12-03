@@ -1198,6 +1198,24 @@ h3 {
   z-index: 999;
 }
 
+.jukebox-tv-stage.daylight {
+  color: #171614;
+}
+
+.jukebox-tv-stage.daylight .jukebox-plaque {
+  background: rgba(250, 247, 240, 0.84);
+  border-color: rgba(23, 22, 20, 0.14);
+}
+
+.jukebox-tv-stage.daylight .jukebox-plaque h2 {
+  color: #171614;
+}
+
+.jukebox-tv-stage.daylight .jukebox-plaque-eyebrow,
+.jukebox-tv-stage.daylight .jukebox-plaque-meta {
+  color: rgba(23, 22, 20, 0.72);
+}
+
 .jukebox-tv-stage.cursor-hidden {
   cursor: none;
 }

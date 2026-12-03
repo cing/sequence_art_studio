@@ -34,6 +34,7 @@ import { buildWangSymbolProfiles, resolveWangTerrainStates } from './renderers/w
 import {
   JUKEBOX_SCENES,
   applyJukeboxScene,
+  generateRemixScene,
   pickNextIndex,
   pickNextMood,
   useSonification,
@@ -94,6 +95,8 @@ function App() {
   const [jukeboxActive, setJukeboxActive] = useState(false);
   const [jukeboxAutoCycle, setJukeboxAutoCycle] = useState(true);
   const [jukeboxShuffle, setJukeboxShuffle] = useState(false);
+  const [remixMode, setRemixMode] = useState(true);
+  const [activeSceneLabel, setActiveSceneLabel] = useState(JUKEBOX_SCENES[0].label);
   const [endlessDiscovery, setEndlessDiscovery] = useState(true);
   const [discoveringProteins, setDiscoveringProteins] = useState(false);
   const [styleIntervalSec, setStyleIntervalSec] = useState(18);
@@ -135,6 +138,11 @@ function App() {
   const discoveryInFlightRef = useRef(false);
   const jukeboxSceneIdxRef = useRef(0);
   const jukeboxTrackIdxRef = useRef(0);
+  const remixModeRef = useRef(remixMode);
+  remixModeRef.current = remixMode;
+  const remixCounterRef = useRef(Math.floor(Date.now() % 100000));
+  const currentArtModeRef = useRef(artSettings.mode);
+  currentArtModeRef.current = artSettings.mode;
   const pendingAutoAdvanceRef = useRef(false);
   const pendingMoodAdvanceRef = useRef(false);
   const pendingTrackSwitchRef = useRef<1 | -1 | null>(null);
@@ -472,8 +480,12 @@ function App() {
     pendingMoodAdvanceRef.current = false;
     pendingTrackSwitchRef.current = null;
 
-    const startScene = JUKEBOX_SCENES[jukeboxSceneIdxRef.current % JUKEBOX_SCENES.length];
-    setArtSettings((cur) => applyJukeboxScene(cur, startScene, record?.sequenceType ?? 'protein'));
+    const seqType = record?.sequenceType ?? 'protein';
+    const startScene = remixModeRef.current
+      ? generateRemixScene(null, seqType, ++remixCounterRef.current)
+      : JUKEBOX_SCENES[jukeboxSceneIdxRef.current % JUKEBOX_SCENES.length];
+    setActiveSceneLabel(startScene.label);
+    setArtSettings((cur) => applyJukeboxScene(cur, startScene, seqType));
     setJukeboxActive(true);
     playSonification();
 
@@ -565,13 +577,25 @@ function App() {
     return nextRecord;
   }, []);
 
-  const advanceJukeboxStyle = useCallback(() => {
+  const applyNextJukeboxVisual = useCallback((seqType: SequenceType, forceRemix = false) => {
+    if (forceRemix || remixModeRef.current) {
+      remixCounterRef.current += 1;
+      const remixScene = generateRemixScene(currentArtModeRef.current, seqType, remixCounterRef.current);
+      setActiveSceneLabel(remixScene.label);
+      setArtSettings((cur) => applyJukeboxScene(cur, remixScene, seqType));
+      return;
+    }
     const next = (jukeboxSceneIdxRef.current + 1) % JUKEBOX_SCENES.length;
     jukeboxSceneIdxRef.current = next;
     setJukeboxSceneIdx(next);
     const scene = JUKEBOX_SCENES[next];
-    setArtSettings((cur) => applyJukeboxScene(cur, scene, record?.sequenceType ?? 'protein'));
-  }, [record?.sequenceType]);
+    setActiveSceneLabel(scene.label);
+    setArtSettings((cur) => applyJukeboxScene(cur, scene, seqType));
+  }, []);
+
+  const advanceJukeboxStyle = useCallback(() => {
+    applyNextJukeboxVisual(record?.sequenceType ?? 'protein');
+  }, [applyNextJukeboxVisual, record?.sequenceType]);
 
   const advanceJukeboxMood = useCallback(() => {
     moodStepRef.current += 1;
@@ -598,12 +622,8 @@ function App() {
       const loaded = loadPlaylistTrack(nextIdx);
       if (!loaded) return;
 
-      // Apply next visual scene cleanly with the incoming specimen's sequenceType
-      const nextSceneIdx = (jukeboxSceneIdxRef.current + 1) % JUKEBOX_SCENES.length;
-      jukeboxSceneIdxRef.current = nextSceneIdx;
-      setJukeboxSceneIdx(nextSceneIdx);
-      const scene = JUKEBOX_SCENES[nextSceneIdx];
-      setArtSettings((cur) => applyJukeboxScene(cur, scene, loaded.sequenceType));
+      // Apply next visual scene (remixed or curated) cleanly with the incoming specimen's sequenceType
+      applyNextJukeboxVisual(loaded.sequenceType);
 
       if (moodCycleRef.current === 'per_track') {
         advanceJukeboxMood();
@@ -614,7 +634,7 @@ function App() {
         void fetchMoreUniProtProteins();
       }
     },
-    [jukeboxShuffle, loadPlaylistTrack, advanceJukeboxMood, endlessDiscovery, fetchMoreUniProtProteins],
+    [jukeboxShuffle, loadPlaylistTrack, applyNextJukeboxVisual, advanceJukeboxMood, endlessDiscovery, fetchMoreUniProtProteins],
   );
 
   // Beat-quantized execution: runs queued style, protein, and music-mood transitions right on the musical downbeat
@@ -712,11 +732,16 @@ function App() {
       } else if (jukeboxActive && e.key.toLowerCase() === 's') {
         e.preventDefault();
         advanceJukeboxStyle();
+      } else if (jukeboxActive && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        setRemixMode(true);
+        remixModeRef.current = true;
+        applyNextJukeboxVisual(record?.sequenceType ?? 'protein', true);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [jukeboxActive, exitJukeboxMode, enterJukeboxMode, toggleSonification, advanceJukeboxTrack, advanceJukeboxStyle]);
+  }, [jukeboxActive, exitJukeboxMode, enterJukeboxMode, toggleSonification, advanceJukeboxTrack, advanceJukeboxStyle, applyNextJukeboxVisual, record?.sequenceType]);
 
   function applyStyleScheme(schemeId: string): void {
     if (activeSequenceType === 'dna') {
@@ -1009,7 +1034,7 @@ function App() {
   }
 
   if (jukeboxActive && record && tvRenderResult) {
-    const activeScene = JUKEBOX_SCENES[jukeboxSceneIdx % JUKEBOX_SCENES.length];
+    const fallbackScene = JUKEBOX_SCENES[jukeboxSceneIdx % JUKEBOX_SCENES.length];
     return (
       <JukeboxTvMode
         record={record}
@@ -1025,13 +1050,14 @@ function App() {
         moodCycle={moodCycle}
         volume={volume}
         shuffle={jukeboxShuffle}
+        remixMode={remixMode}
         autoCycle={jukeboxAutoCycle}
         endlessDiscovery={endlessDiscovery}
         discoveringProteins={discoveringProteins}
         styleIntervalSec={styleIntervalSec}
         trackLabelIndex={jukeboxTrackIdx}
         totalTracks={jukeboxPlaylist.length}
-        sceneLabel={activeScene.label}
+        sceneLabel={activeSceneLabel || fallbackScene.label}
         palette={palette}
         currentEntry={currentEntry}
         codonEntries={codonEntries}
@@ -1050,6 +1076,16 @@ function App() {
         onChangeMoodCycle={setMoodCycle}
         onChangeVolume={setVolume}
         onToggleShuffle={() => setJukeboxShuffle((s) => !s)}
+        onToggleRemix={() => {
+          setRemixMode((prev) => {
+            const next = !prev;
+            remixModeRef.current = next;
+            if (next) {
+              applyNextJukeboxVisual(record.sequenceType, true);
+            }
+            return next;
+          });
+        }}
         onToggleAutoCycle={() => setJukeboxAutoCycle((a) => !a)}
         onToggleEndlessDiscovery={() => {
           setEndlessDiscovery((prev) => {

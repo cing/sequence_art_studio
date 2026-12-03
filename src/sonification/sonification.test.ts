@@ -9,6 +9,7 @@ import {
   buildDrumPattern,
   deriveSequencePalette,
   euclideanRhythm,
+  generateRemixScene,
   getScaleChordFrequencies,
   pickNextIndex,
   pickNextMood,
@@ -140,5 +141,28 @@ describe('sonification & jukebox engine', () => {
       expect(record.organism).toBe('Homo sapiens');
       expect(validateSequenceForType(record.sequence, 'protein').valid).toBe(true);
     }
+  });
+
+  it('generates varied cohesive remix scenes without repeating the immediate previous mode', () => {
+    const base = createDefaultArtSettings();
+    const seenModes = new Set<string>();
+    const seenSchemes = new Set<string>();
+    let prevMode: typeof base.mode | null = null;
+
+    for (let i = 1; i <= 40; i += 1) {
+      const remix = generateRemixScene(prevMode, 'protein', i * 37);
+      expect(remix.mode).not.toBe(prevMode);
+      seenModes.add(remix.mode);
+      seenSchemes.add(remix.proteinSchemeId);
+
+      const applied = applyJukeboxScene(base, remix, 'protein');
+      expect(applied.mode).toBe(remix.mode);
+      expect(applied.fullBleed).toBe(true);
+      expect(applied.showArtBorder).toBe(false);
+      prevMode = remix.mode;
+    }
+
+    expect(seenModes.size).toBeGreaterThanOrEqual(7);
+    expect(seenSchemes.size).toBeGreaterThanOrEqual(5);
   });
 });
