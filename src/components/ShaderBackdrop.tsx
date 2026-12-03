@@ -132,8 +132,13 @@ void main() {
     sheen += sonicColor * sonicStrength;
     alpha = clamp(alpha + sonicStrength * 0.72, 0.0, 0.82);
 
+    // Softly feather overlay edges so it blends seamlessly with zero rectangular seam in Jukebox TV
+    float edgeX = smoothstep(0.0, 0.08, uv.x) * smoothstep(1.0, 0.92, uv.x);
+    float edgeY = smoothstep(0.0, 0.08, uv.y) * smoothstep(1.0, 0.92, uv.y);
+    float edgeFeather = edgeX * edgeY;
+
     // Slightly softer on light paper plates so ink stays high-contrast
-    float themeGain = mix(0.62, 1.0, u_dark);
+    float themeGain = mix(0.62, 1.0, u_dark) * edgeFeather;
     gl_FragColor = vec4(clamp(sheen * themeGain, 0.0, 1.0), alpha * themeGain);
     return;
   }
