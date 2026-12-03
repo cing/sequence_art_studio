@@ -6,6 +6,7 @@ import { getSvgFilterId, renderSvgFinishDefs } from '../renderers/svgFilters';
 import {
   SonificationHighlight,
   type DrumVoice,
+  type MoodCycleSetting,
   type PlaybackEntry,
   type SequencePalette,
 } from '../sonification';
@@ -48,9 +49,12 @@ interface JukeboxTvModeProps {
   uid: string;
   isPlaying: boolean;
   mood: SonificationMood;
+  moodCycle: MoodCycleSetting;
   volume: number;
   shuffle: boolean;
   autoCycle: boolean;
+  endlessDiscovery: boolean;
+  discoveringProteins: boolean;
   styleIntervalSec: number;
   trackLabelIndex: number;
   totalTracks: number;
@@ -70,9 +74,11 @@ interface JukeboxTvModeProps {
   onPrevTrack: () => void;
   onNextStyle: () => void;
   onChangeMood: (mood: SonificationMood) => void;
+  onChangeMoodCycle: (cycle: MoodCycleSetting) => void;
   onChangeVolume: (vol: number) => void;
   onToggleShuffle: () => void;
   onToggleAutoCycle: () => void;
+  onToggleEndlessDiscovery: () => void;
   onChangeStyleInterval: (sec: number) => void;
   onExit: () => void;
 }
@@ -88,9 +94,12 @@ export function JukeboxTvMode({
   uid,
   isPlaying,
   mood,
+  moodCycle,
   volume,
   shuffle,
   autoCycle,
+  endlessDiscovery,
+  discoveringProteins,
   styleIntervalSec,
   trackLabelIndex,
   totalTracks,
@@ -110,9 +119,11 @@ export function JukeboxTvMode({
   onPrevTrack,
   onNextStyle,
   onChangeMood,
+  onChangeMoodCycle,
   onChangeVolume,
   onToggleShuffle,
   onToggleAutoCycle,
+  onToggleEndlessDiscovery,
   onChangeStyleInterval,
   onExit,
 }: JukeboxTvModeProps) {
@@ -150,7 +161,7 @@ export function JukeboxTvMode({
     };
   }, [isPlaying, beatEnergyRef, melodyEnergyRef]);
 
-  // Brief gallery plaque reveal whenever specimen or visual style transitions
+  // Brief gallery plaque reveal whenever specimen, visual style, or music mood transitions
   useEffect(() => {
     setFadeKey((k) => k + 1);
     setPlaqueVisible(true);
@@ -162,6 +173,15 @@ export function JukeboxTvMode({
       if (plaqueTimerRef.current) window.clearTimeout(plaqueTimerRef.current);
     };
   }, [record.accession, record.displayName, artSettings.mode, sceneLabel]);
+
+  // Gently reveal plaque (without re-fading the artwork!) when music mood shifts automatically
+  useEffect(() => {
+    setPlaqueVisible(true);
+    if (plaqueTimerRef.current) window.clearTimeout(plaqueTimerRef.current);
+    plaqueTimerRef.current = window.setTimeout(() => {
+      setPlaqueVisible(false);
+    }, 4500);
+  }, [mood]);
 
   // Auto-hide controls after pointer inactivity so TV stays completely clean at a party
   const wakeControls = () => {
@@ -183,6 +203,8 @@ export function JukeboxTvMode({
     ? artSettings.shader
     : 'bioluminescent_caustics';
   const filterId = getSvgFilterId(artSettings.svgFinish, `${uid}-tv`);
+
+  const activeMoodLabel = SONIFICATION_MOOD_OPTIONS.find((opt) => opt.id === mood)?.label ?? mood;
 
   return (
     <div
@@ -262,8 +284,11 @@ export function JukeboxTvMode({
             </>
           ) : null}
           <span>·</span>
+          <span>{activeMoodLabel}</span>
+          <span>·</span>
           <span>
             {trackLabelIndex + 1} / {totalTracks}
+            {endlessDiscovery ? '+' : ''}
           </span>
         </div>
       </div>
@@ -309,6 +334,20 @@ export function JukeboxTvMode({
 
           <select
             className="tv-select"
+            aria-label="Music mood auto-evolution"
+            value={moodCycle}
+            onChange={(e) => onChangeMoodCycle(e.target.value as MoodCycleSetting)}
+            title="Automatically evolve musical style on bar downbeats"
+          >
+            <option value="60">Mood / 60s</option>
+            <option value="120">Mood / 2m</option>
+            <option value="180">Mood / 3m</option>
+            <option value="per_track">Mood / Track</option>
+            <option value="off">Mood Lock</option>
+          </select>
+
+          <select
+            className="tv-select"
             aria-label="Style morph cadence"
             value={styleIntervalSec}
             onChange={(e) => onChangeStyleInterval(Number(e.target.value))}
@@ -333,9 +372,18 @@ export function JukeboxTvMode({
             type="button"
             className={`tv-btn${shuffle ? ' active' : ''}`}
             onClick={onToggleShuffle}
-            title="Shuffle specimens"
+            title="Shuffle protein playlist"
           >
             Shuffle
+          </button>
+
+          <button
+            type="button"
+            className={`tv-btn${endlessDiscovery ? ' active' : ''}`}
+            onClick={onToggleEndlessDiscovery}
+            title="Continuously discover additional 5/5 annotated human proteins from UniProtKB"
+          >
+            {discoveringProteins ? 'Discovering…' : endlessDiscovery ? 'Endless Proteome' : 'Local Only'}
           </button>
 
           <label className="tv-volume" title="Master volume">

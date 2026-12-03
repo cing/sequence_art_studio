@@ -1337,18 +1337,23 @@ h3 {
   z-index: 20;
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 8px;
   max-width: calc(100vw - 32px);
   padding: 8px 12px;
   border-radius: 8px;
   border: 1px solid rgba(244, 241, 234, 0.16);
-  background: rgba(10, 13, 21, 0.82);
+  background: rgba(10, 13, 21, 0.84);
   backdrop-filter: blur(16px);
   opacity: 0;
   transform: translate(-50%, 12px);
   pointer-events: none;
   transition: opacity 320ms ease, transform 320ms ease;
+}
+
+.jukebox-plaque.lifted {
+  bottom: 112px;
 }
 
 .jukebox-dock.visible {

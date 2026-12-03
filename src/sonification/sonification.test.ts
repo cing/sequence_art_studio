@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AMINO_ACIDS_20 } from '../lib/aa-map';
 import { createDefaultArtSettings } from '../lib/defaults';
+import { HUMAN_PROTEOME_CATALOG, proteomeEntryToRecord } from '../lib/human-proteome-catalog';
+import { validateSequenceForType } from '../lib/sequence-type';
 import {
   JUKEBOX_SCENES,
   applyJukeboxScene,
@@ -9,6 +11,7 @@ import {
   euclideanRhythm,
   getScaleChordFrequencies,
   pickNextIndex,
+  pickNextMood,
   shouldPlayMelodyStep,
 } from './index';
 import { codonToMidi, getFrequency, quantizeToScale } from './pitchMap';
@@ -97,5 +100,28 @@ describe('sonification & jukebox engine', () => {
     expect(countStrikes('ambient')).toBe(3);
     expect(countStrikes('downtempo')).toBe(8);
     expect(countStrikes('pulse')).toBe(10);
+  });
+
+  it('cycles music moods sequentially and avoids immediate repeats when shuffled', () => {
+    expect(pickNextMood('downtempo', false, 1)).toBe('ambient');
+    expect(pickNextMood('ambient', false, 2)).toBe('pulse');
+    expect(pickNextMood('pulse', false, 3)).toBe('minimal');
+    expect(pickNextMood('minimal', false, 4)).toBe('downtempo');
+
+    for (let step = 0; step < 12; step += 1) {
+      expect(pickNextMood('downtempo', true, step)).not.toBe('downtempo');
+    }
+  });
+
+  it('ships a large verified precomputed human proteome catalog with valid protein sequences', () => {
+    expect(HUMAN_PROTEOME_CATALOG.length).toBeGreaterThanOrEqual(80);
+    const accessions = new Set<string>();
+    for (const entry of HUMAN_PROTEOME_CATALOG) {
+      expect(accessions.has(entry.accession)).toBe(false);
+      accessions.add(entry.accession);
+      const record = proteomeEntryToRecord(entry);
+      expect(record.organism).toBe('Homo sapiens');
+      expect(validateSequenceForType(record.sequence, 'protein').valid).toBe(true);
+    }
   });
 });

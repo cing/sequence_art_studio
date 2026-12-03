@@ -7,5 +7,5 @@ export { deriveSequencePalette, getScaleChordFrequencies } from './sequencePalet
 export type { SequencePalette } from './sequencePalette';
 export { buildDrumPattern, euclideanRhythm } from './drumPatterns';
 export type { DrumPattern, DrumStep, DrumVoice } from './drumPatterns';
-export { JUKEBOX_SCENES, applyJukeboxScene, pickNextIndex } from './jukebox';
-export type { JukeboxScene } from './jukebox';
+export { JUKEBOX_SCENES, MOOD_CYCLE_ORDER, applyJukeboxScene, pickNextIndex, pickNextMood } from './jukebox';
+export type { JukeboxScene, MoodCycleSetting } from './jukebox';

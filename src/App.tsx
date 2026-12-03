@@ -26,7 +26,7 @@ import { buildLegendEntries, computeLegendLayout } from './lib/legend-layout';
 import { fetchNcbiNucleotide } from './lib/ncbi-nucleotide';
 import { SHOWCASE_SPECIMENS, specimenToSequenceRecord } from './lib/showcase-sequences';
 import { getStyleForSequenceSymbol } from './lib/style-map';
-import { fetchUniProt } from './lib/uniprot';
+import { fetchHumanDiscoveryBatch, fetchUniProt } from './lib/uniprot';
 import { clamp } from './lib/utils';
 import { exportPdf, exportPng, exportSvg } from './export/exporters';
 import { renderArt } from './renderers';
@@ -35,7 +35,9 @@ import {
   JUKEBOX_SCENES,
   applyJukeboxScene,
   pickNextIndex,
+  pickNextMood,
   useSonification,
+  type MoodCycleSetting,
 } from './sonification';
 import { JukeboxTvMode, computeTvArtRect, isFullBleedTvMode } from './components/JukeboxTvMode';
 import type { ActiveShaderPoint } from './components/ShaderBackdrop';
@@ -87,11 +89,17 @@ function App() {
 
   // Audio & Jukebox Party TV state
   const [mood, setMood] = useState<SonificationMood>('downtempo');
+  const [moodCycle, setMoodCycle] = useState<MoodCycleSetting>('60');
   const [volume, setVolume] = useState(0.68);
   const [jukeboxActive, setJukeboxActive] = useState(false);
   const [jukeboxAutoCycle, setJukeboxAutoCycle] = useState(true);
   const [jukeboxShuffle, setJukeboxShuffle] = useState(false);
+  const [endlessDiscovery, setEndlessDiscovery] = useState(true);
+  const [discoveringProteins, setDiscoveringProteins] = useState(false);
   const [styleIntervalSec, setStyleIntervalSec] = useState(18);
+  const [jukeboxPlaylist, setJukeboxPlaylist] = useState<SequenceRecord[]>(() =>
+    SHOWCASE_SPECIMENS.map(specimenToSequenceRecord),
+  );
   const [jukeboxTrackIdx, setJukeboxTrackIdx] = useState(0);
   const [jukeboxSceneIdx, setJukeboxSceneIdx] = useState(0);
   const [tvViewport, setTvViewport] = useState(() => ({
@@ -115,9 +123,20 @@ function App() {
   const savedStudioSettingsRef = useRef<ArtSettings | null>(null);
   const styleTickCountRef = useRef(0);
   const shuffleStepRef = useRef(0);
+  const moodStepRef = useRef(0);
+  const moodRef = useRef<SonificationMood>(mood);
+  moodRef.current = mood;
+  const moodCycleRef = useRef<MoodCycleSetting>(moodCycle);
+  moodCycleRef.current = moodCycle;
+  const jukeboxPlaylistRef = useRef<SequenceRecord[]>(jukeboxPlaylist);
+  jukeboxPlaylistRef.current = jukeboxPlaylist;
+  const proteomeLoadedRef = useRef(false);
+  const discoveryCursorRef = useRef<string | null>(null);
+  const discoveryInFlightRef = useRef(false);
   const jukeboxSceneIdxRef = useRef(0);
   const jukeboxTrackIdxRef = useRef(0);
   const pendingAutoAdvanceRef = useRef(false);
+  const pendingMoodAdvanceRef = useRef(false);
   const pendingTrackSwitchRef = useRef<1 | -1 | null>(null);
   const isPlayingRef = useRef(false);
 
@@ -443,12 +462,14 @@ function App() {
     savedStudioSettingsRef.current = artSettings;
     styleTickCountRef.current = 0;
 
-    const currentIdx = activeSpecimenId
-      ? Math.max(0, SHOWCASE_SPECIMENS.findIndex((s) => s.id === activeSpecimenId))
-      : 0;
+    const foundIdx = record?.accession
+      ? jukeboxPlaylistRef.current.findIndex((item) => item.accession === record.accession)
+      : -1;
+    const currentIdx = foundIdx >= 0 ? foundIdx : 0;
     jukeboxTrackIdxRef.current = currentIdx;
     setJukeboxTrackIdx(currentIdx);
     pendingAutoAdvanceRef.current = false;
+    pendingMoodAdvanceRef.current = false;
     pendingTrackSwitchRef.current = null;
 
     const startScene = JUKEBOX_SCENES[jukeboxSceneIdxRef.current % JUKEBOX_SCENES.length];
@@ -478,6 +499,72 @@ function App() {
     }
   }, [stopSonification]);
 
+  const fetchMoreUniProtProteins = useCallback(async () => {
+    if (discoveryInFlightRef.current) return;
+    discoveryInFlightRef.current = true;
+    setDiscoveringProteins(true);
+    try {
+      const batch = await fetchHumanDiscoveryBatch(discoveryCursorRef.current, 20);
+      discoveryCursorRef.current = batch.nextCursorUrl;
+      const incoming: SequenceRecord[] = batch.records.map((remote) => ({
+        sequence: remote.sequence,
+        sequenceType: 'protein',
+        accession: remote.accession,
+        proteinName: remote.proteinName,
+        geneName: remote.geneName,
+        displayName: remote.proteinName ?? remote.geneName ?? remote.accession,
+        organism: remote.organism ?? 'Homo sapiens',
+        source: 'uniprot',
+      }));
+      if (incoming.length > 0) {
+        setJukeboxPlaylist((prev) => {
+          const seen = new Set(prev.map((item) => item.accession?.toUpperCase()).filter(Boolean));
+          const fresh = incoming.filter((item) => !item.accession || !seen.has(item.accession.toUpperCase()));
+          return fresh.length > 0 ? [...prev, ...fresh] : prev;
+        });
+      }
+    } catch {
+      /* gracefully continue cycling over the 100+ local curated catalog if offline */
+    } finally {
+      discoveryInFlightRef.current = false;
+      setDiscoveringProteins(false);
+    }
+  }, []);
+
+  // Lazily hydrate the 91-protein precomputed human proteome catalog as soon as Jukebox TV opens
+  useEffect(() => {
+    if (!jukeboxActive || proteomeLoadedRef.current) return;
+    proteomeLoadedRef.current = true;
+    void import('./lib/human-proteome-catalog')
+      .then(({ HUMAN_PROTEOME_CATALOG, proteomeEntryToRecord }) => {
+        const expanded = HUMAN_PROTEOME_CATALOG.map(proteomeEntryToRecord);
+        setJukeboxPlaylist((prev) => {
+          const seen = new Set(prev.map((item) => item.accession?.toUpperCase()).filter(Boolean));
+          const fresh = expanded.filter((item) => !item.accession || !seen.has(item.accession.toUpperCase()));
+          return fresh.length > 0 ? [...prev, ...fresh] : prev;
+        });
+      })
+      .catch(() => {
+        proteomeLoadedRef.current = false;
+      });
+  }, [jukeboxActive]);
+
+  const loadPlaylistTrack = useCallback((index: number) => {
+    const list = jukeboxPlaylistRef.current;
+    if (list.length === 0) return null;
+    const wrapped = ((index % list.length) + list.length) % list.length;
+    const nextRecord = list[wrapped];
+    jukeboxTrackIdxRef.current = wrapped;
+    setJukeboxTrackIdx(wrapped);
+    const matchingShowcase = SHOWCASE_SPECIMENS.find((s) => s.accession === nextRecord.accession);
+    setActiveSpecimenId(matchingShowcase?.id ?? null);
+    setRecord(nextRecord);
+    setMetadata(deriveMetadata(nextRecord));
+    setInputError(null);
+    clearUrlParams();
+    return nextRecord;
+  }, []);
+
   const advanceJukeboxStyle = useCallback(() => {
     const next = (jukeboxSceneIdxRef.current + 1) % JUKEBOX_SCENES.length;
     jukeboxSceneIdxRef.current = next;
@@ -486,37 +573,66 @@ function App() {
     setArtSettings((cur) => applyJukeboxScene(cur, scene, record?.sequenceType ?? 'protein'));
   }, [record?.sequenceType]);
 
+  const advanceJukeboxMood = useCallback(() => {
+    moodStepRef.current += 1;
+    const nextMood = pickNextMood(moodRef.current, jukeboxShuffle, moodStepRef.current);
+    moodRef.current = nextMood;
+    setMood(nextMood);
+  }, [jukeboxShuffle]);
+
   const advanceJukeboxTrack = useCallback(
     (direction: 1 | -1 = 1) => {
+      const list = jukeboxPlaylistRef.current;
+      if (list.length === 0) return;
+
       shuffleStepRef.current += 1;
       styleTickCountRef.current = 0;
       pendingAutoAdvanceRef.current = false;
       pendingTrackSwitchRef.current = null;
+
       const nextIdx =
         direction === 1
-          ? pickNextIndex(jukeboxTrackIdxRef.current, SHOWCASE_SPECIMENS.length, jukeboxShuffle, shuffleStepRef.current)
-          : (jukeboxTrackIdxRef.current - 1 + SHOWCASE_SPECIMENS.length) % SHOWCASE_SPECIMENS.length;
-      const nextSpec = SHOWCASE_SPECIMENS[nextIdx];
-      selectSpecimenByIndex(nextIdx, false);
-      // Apply next scene cleanly with the incoming specimen's sequenceType
+          ? pickNextIndex(jukeboxTrackIdxRef.current, list.length, jukeboxShuffle, shuffleStepRef.current)
+          : (jukeboxTrackIdxRef.current - 1 + list.length) % list.length;
+
+      const loaded = loadPlaylistTrack(nextIdx);
+      if (!loaded) return;
+
+      // Apply next visual scene cleanly with the incoming specimen's sequenceType
       const nextSceneIdx = (jukeboxSceneIdxRef.current + 1) % JUKEBOX_SCENES.length;
       jukeboxSceneIdxRef.current = nextSceneIdx;
       setJukeboxSceneIdx(nextSceneIdx);
       const scene = JUKEBOX_SCENES[nextSceneIdx];
-      setArtSettings((cur) => applyJukeboxScene(cur, scene, nextSpec.sequenceType));
+      setArtSettings((cur) => applyJukeboxScene(cur, scene, loaded.sequenceType));
+
+      if (moodCycleRef.current === 'per_track') {
+        advanceJukeboxMood();
+      }
+
+      // Continuously prefetch fresh 5/5 human proteins from UniProtKB whenever nearing the end of the queue
+      if (endlessDiscovery && list.length - nextIdx <= 8) {
+        void fetchMoreUniProtProteins();
+      }
     },
-    [jukeboxShuffle, selectSpecimenByIndex],
+    [jukeboxShuffle, loadPlaylistTrack, advanceJukeboxMood, endlessDiscovery, fetchMoreUniProtProteins],
   );
 
-  // Beat-quantized execution: runs queued auto-transitions right on the musical bar downbeat
+  // Beat-quantized execution: runs queued style, protein, and music-mood transitions right on the musical downbeat
   barDownbeatHandlerRef.current = () => {
     if (!jukeboxActive) return;
+
+    if (pendingMoodAdvanceRef.current) {
+      pendingMoodAdvanceRef.current = false;
+      advanceJukeboxMood();
+    }
+
     if (pendingTrackSwitchRef.current !== null) {
       const dir = pendingTrackSwitchRef.current;
       pendingTrackSwitchRef.current = null;
       advanceJukeboxTrack(dir);
       return;
     }
+
     if (!pendingAutoAdvanceRef.current) return;
     pendingAutoAdvanceRef.current = false;
     styleTickCountRef.current += 1;
@@ -536,10 +652,8 @@ function App() {
     }
     const timer = window.setInterval(() => {
       if (isPlayingRef.current) {
-        // Arm transition so it lands cleanly on beat 1 of the next bar!
         pendingAutoAdvanceRef.current = true;
       } else {
-        // When audio is paused, advance immediately on wall-clock interval
         styleTickCountRef.current += 1;
         if (styleTickCountRef.current >= 3) {
           styleTickCountRef.current = 0;
@@ -552,6 +666,26 @@ function App() {
 
     return () => window.clearInterval(timer);
   }, [jukeboxActive, jukeboxAutoCycle, styleIntervalSec, advanceJukeboxStyle, advanceJukeboxTrack]);
+
+  // Timed music mood evolution in Jukebox TV mode (quantized cleanly to bar downbeats)
+  useEffect(() => {
+    if (!jukeboxActive || moodCycle === 'off' || moodCycle === 'per_track') {
+      pendingMoodAdvanceRef.current = false;
+      return;
+    }
+    const seconds = Number(moodCycle);
+    if (!Number.isFinite(seconds) || seconds <= 0) return;
+
+    const timer = window.setInterval(() => {
+      if (isPlayingRef.current) {
+        pendingMoodAdvanceRef.current = true;
+      } else {
+        advanceJukeboxMood();
+      }
+    }, seconds * 1000);
+
+    return () => window.clearInterval(timer);
+  }, [jukeboxActive, moodCycle, advanceJukeboxMood]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -888,12 +1022,15 @@ function App() {
         uid={uidRef.current}
         isPlaying={isPlaying}
         mood={mood}
+        moodCycle={moodCycle}
         volume={volume}
         shuffle={jukeboxShuffle}
         autoCycle={jukeboxAutoCycle}
+        endlessDiscovery={endlessDiscovery}
+        discoveringProteins={discoveringProteins}
         styleIntervalSec={styleIntervalSec}
         trackLabelIndex={jukeboxTrackIdx}
-        totalTracks={SHOWCASE_SPECIMENS.length}
+        totalTracks={jukeboxPlaylist.length}
         sceneLabel={activeScene.label}
         palette={palette}
         currentEntry={currentEntry}
@@ -910,9 +1047,17 @@ function App() {
         onPrevTrack={() => advanceJukeboxTrack(-1)}
         onNextStyle={advanceJukeboxStyle}
         onChangeMood={setMood}
+        onChangeMoodCycle={setMoodCycle}
         onChangeVolume={setVolume}
         onToggleShuffle={() => setJukeboxShuffle((s) => !s)}
         onToggleAutoCycle={() => setJukeboxAutoCycle((a) => !a)}
+        onToggleEndlessDiscovery={() => {
+          setEndlessDiscovery((prev) => {
+            const next = !prev;
+            if (next) void fetchMoreUniProtProteins();
+            return next;
+          });
+        }}
         onChangeStyleInterval={setStyleIntervalSec}
         onExit={exitJukeboxMode}
       />

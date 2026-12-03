@@ -3,6 +3,7 @@ import type {
   ArtSettings,
   SequenceType,
   ShaderMode,
+  SonificationMood,
   SvgFinishMode,
   TruchetVariant,
 } from '../types';
@@ -178,6 +179,20 @@ export function applyJukeboxScene(
       showWeaveGrid: false,
     },
   };
+}
+
+export type MoodCycleSetting = 'off' | 'per_track' | '60' | '120' | '180';
+
+export const MOOD_CYCLE_ORDER: SonificationMood[] = ['downtempo', 'ambient', 'pulse', 'minimal'];
+
+export function pickNextMood(
+  current: SonificationMood,
+  shuffle: boolean,
+  seedStep: number,
+): SonificationMood {
+  const idx = Math.max(0, MOOD_CYCLE_ORDER.indexOf(current));
+  const nextIdx = pickNextIndex(idx, MOOD_CYCLE_ORDER.length, shuffle, seedStep);
+  return MOOD_CYCLE_ORDER[nextIdx];
 }
 
 export function pickNextIndex(currentIndex: number, total: number, shuffle: boolean, seedStep: number): number {
