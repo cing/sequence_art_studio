@@ -1,53 +1,43 @@
 # Sequence Art Studio
 
-A React + Vite web app that converts protein or DNA sequences into printable artwork with optional sonification.
+A React + TypeScript + Vite web app (**Molecular Printmaking Atelier**) that transforms protein and DNA sequences into deterministic, museum-grade SVG artwork, reactive WebGL atmospheres, and an unattended multi-layer generative **Jukebox TV** mode.
 
 ## Features
 
-### Sequence Input
-- FASTA file upload (auto-detects DNA vs protein per entry)
-- Pasted FASTA text (auto-detects DNA vs protein)
-- Accession lookups: UniProt (protein), NCBI Nucleotide (DNA)
+### Sequence Input & Archive Specimens
+- **12 built-in curated specimens** (Green Fluorescent Protein, Hemoglobin α, Myoglobin, Cytochrome c, TP53 DNA, Insulin, Lysozyme, Ubiquitin, Dragline Spider Silk, GFP DNA, Rhodopsin, Histone H3.1) ready on launch
+- FASTA file upload & pasted FASTA text (multi-entry with automatic DNA-first vs protein detection)
+- Direct accession lookups via **UniProtKB** (protein) and **NCBI Nucleotide** (DNA), with shareable `?uniprot=` / `?ncbi=` URLs
 
-### Art Modes
-Six deterministic rendering modes:
-- **Glyph Grid** — grid with per-residue shapes and colors
-- **Ribbon Stripes** — curved ribbon color bands
-- **Radial Bloom** — radial wedge pattern
-- **Truchet Tiles** — Truchet tile mosaic (multiple variants: diagonal, quarter arcs, colored arcs, diagonal maze)
-- **Hex Weave** — hexagonal interlocking
-- **Wang Maze** — deterministic Wang tile maze
+### 10 Deterministic Visualization Methods
+- **Hilbert Labyrinth** — locality-preserving space-filling Hilbert curve continuous corridor maze with spanning-tree walls
+- **Celtic Knotwork** — seamless edge-matched over-under interlaced ribbon tapestry
+- **Voronoi Glass** — exact clipped cellular Voronoi stained-glass tessellation (golden-angle phyllotaxis rose or cellular tissue grid)
+- **Contact Chords** — biochemical interaction chord ring (disulfide bridges, electrostatic salt bridges, aromatic π-stacking, Watson-Crick base-pair stems) & helical wheel spiral projection
+- **Wang Tiles** — corner-matched (S-V2) & edge-matched deterministic tile maze
+- **Truchet Mosaic** — quarter arcs, contrasting triangles, colored arcs, and diagonal maze
+- **Hex Weave** — interlocking hexagonal honeycomb
+- **Radial Bloom** — concentric chromatic wedge spiral
+- **Ribbon Bands** — continuous flowing color tapestry
+- **Glyph Matrix** — archival specimen symbol matrix
 
-### Styling
-- **Protein**: 5 color schemes (physicochemical, reduced 5/3-color, unique-20, gallery mosaic) with per-amino-acid color + shape overrides
-- **DNA**: 4 color schemes (classic 4-base, purine/pyrimidine, IUPAC, mosaic contrast) with per-symbol overrides
-- Glyph-grid labels: show/hide, font size, color, font family selection
+### Shaders, Finishes & Palettes
+- **WebGL Reactive Shader Layer** (`Bioluminescent Caustics`, `Silk Aurora`, `Prism Interference`, `Atelier Paper Light`) driven by each sequence's dominant color palette and live audio energy
+- **SVG Print Finish Filters** (`Soft Bloom`, `Risograph Grain`, `Embossed Relief`, `Chromatic Halo`)
+- **8 Protein schemes** & **6 DNA schemes** (including *Risograph Press*, *Bioluminescent Reef*, and *Mineral & Ochre*) with full per-residue color, shape, and tile overrides
+- **Archival Paper** (light) and **Darkroom Bioluminescence** (dark) atelier themes
 
-### Canvas & Legend
-- Configurable canvas background color (white/black presets or custom color picker)
-- Dark mode toggle — switches UI, canvas background, and legend text color
-- Editable legend with title, subtitle, and sequence type/length footer
-- Toggleable symbol-key legend with per-mode shape rendering
-- Legend text color picker, font family, alignment, bold, and size controls
-- Legend vertically centered with unified typography
+### Generative Sonification & Jukebox Party TV Mode
+Pure Web Audio API synthesis (zero audio samples or external dependencies):
+- **4-layer generative soundtrack**: lush detuned ambient pad chords, warm analog sub-bass, stereo-panned melodic voices (Rhodes, FM glass bell, filtered pluck), and Euclidean synthesized percussion routed through algorithmic stereo reverb, tempo-synced feedback echo, and mastering compression
+- **Sequence-derived musicality**: scale (Lydian, Dorian, Mixolydian, Hirajoshi, Major/Minor Pentatonic, Ionian/Aeolian), root note, BPM, swing, and drum density derived deterministically from each sequence
+- **4 musical moods**: *Downtempo Groove*, *Ambient Drift*, *Pulse Electronic*, and *Minimal Plucked*
+- **Unattended Jukebox TV Mode** (shortcut `J`): full-bleed darkroom exhibition screen without legends, sidebars, or distractions — automatically morphing visual styles, palettes, and WebGL shaders while cycling unattended through protein & DNA specimens, with an auto-hiding gallery plaque and idle-hiding control dock
 
-### Sonification
-Multi-track audio playback of sequences using pure Web Audio API (no samples or dependencies):
-- **Sequence-dependent palette** — each sequence derives a unique musical scale, root note, drum density, and swing from its composition
-- **Melodic voice** — protein residues mapped by physicochemical group to pitch ranges; DNA reads codons translated to amino acids for warm, low-register melody
-- **Synthesized drum track** — kick, snare, closed/open hi-hat with Euclidean rhythm distribution, looped as a steady groove
-- **Scale-quantized harmony** — all notes constrained to the derived scale
-- **Visual feedback** — synchronized SVG highlight rings on active residues with colored drum hit indicators; DNA highlights 3 nucleotides per codon simultaneously
-
-### Fullscreen Preview
-- Fullscreen mode hides all controls and fills the viewport with the art preview
-- Floating toolbar with audio toggle and exit button
-- Escape key to exit
-
-### Export
-- Canvas presets: A4, Letter, and square posters
-- Export formats: SVG, PNG (with DPI scaling), PDF
-- Export includes legend if visible in preview
+### Print-Ready Export
+- Canvas presets: A4, Letter, and Square posters (12×12 / 18×18 in)
+- Lossless **SVG**, DPI-scaled **PNG**, and lazy-loaded vector **PDF** export
+- Interactive legend handles and live sonification highlights are automatically stripped from exported files
 
 ## Quick Start
 
@@ -56,18 +46,9 @@ npm install
 npm run dev
 ```
 
-Open the local URL shown by Vite.
-
 ## Validation
 
 ```bash
-npm run test:run   # Run tests once
-npm run build      # Type-check + production build
+npm run test:run   # Run Vitest unit & determinism test suite
+npm run build      # TypeScript strict check + Vite production build
 ```
-
-## Notes
-
-- Rendering is deterministic: same sequence + settings produces identical art.
-- Very long sequences are sampled for readability and browser performance.
-- DNA autodetection is DNA-first for sequences composed only of DNA-compatible symbols.
-- All sonification uses pure Web Audio API synthesis — zero external audio dependencies.
