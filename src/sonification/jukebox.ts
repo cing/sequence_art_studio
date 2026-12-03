@@ -255,9 +255,23 @@ const DAYLIGHT_FRIENDLY_DNA_SCHEMES = new Set([
   'dna_reduced_2',
 ]);
 
+/**
+ * Full-avalanche 32-bit seed mixer (Murmur3 finalizer) so consecutive seeds (N, N+1)
+ * produce completely uncorrelated PRNG streams with zero clustering or trapping.
+ */
+function mixSeed32(seed: number): number {
+  let h = (seed ^ 0x9e3779b9) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) || 1;
+}
+
+/** Mulberry32 PRNG: fast, high-avalanche uniform [0, 1) generator. */
 function nextPrng(state: { s: number }): number {
-  state.s = (Math.imul(state.s, 1664525) + 1013904223) >>> 0;
-  return state.s / 0x100000000;
+  state.s = (state.s + 0x6d2b79f5) >>> 0;
+  let t = Math.imul(state.s ^ (state.s >>> 15), 1 | state.s);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 0x100000000;
 }
 
 function pickFrom<T>(arr: readonly T[], state: { s: number }): T {
@@ -272,20 +286,38 @@ function schemeShortLabel(schemeId: string, seqType: SequenceType): string {
 
 /**
  * Generates a fresh, cohesive visual remix (mode, sub-variant, palette, shader, finish,
- * plate atmosphere, and geometry parameters) while avoiding immediate mode repetition.
+ * plate atmosphere, and geometry parameters). Uses shuffle-bag mode rotation over
+ * `recentModes` so all 10 visualization methods are explored before repeating any mode.
  */
 export function generateRemixScene(
   previousMode: ArtMode | null,
   sequenceType: SequenceType,
   seed: number,
+  recentModes: readonly ArtMode[] = [],
+  recentSchemeIds: readonly string[] = [],
 ): JukeboxScene {
-  const rng = { s: (seed ^ 0x9e3779b9) >>> 0 || 1 };
+  const rng = { s: mixSeed32(seed) };
 
-  const modePool = previousMode ? REMIX_MODES.filter((m) => m !== previousMode) : REMIX_MODES;
+  // Shuffle-bag selection: prefer modes not yet visited in the current round;
+  // when all 10 have been visited, avoid the last 3 modes so transitions always feel fresh.
+  const recentSet = new Set(recentModes);
+  let modePool = REMIX_MODES.filter((m) => !recentSet.has(m) && m !== previousMode);
+  if (modePool.length === 0) {
+    const tailAvoid = new Set(recentModes.slice(-3));
+    if (previousMode) tailAvoid.add(previousMode);
+    modePool = REMIX_MODES.filter((m) => !tailAvoid.has(m));
+  }
+  if (modePool.length === 0) {
+    modePool = previousMode ? REMIX_MODES.filter((m) => m !== previousMode) : REMIX_MODES;
+  }
   const mode = pickFrom(modePool, rng);
 
-  const proteinSchemeId = pickFrom(PROTEIN_STYLE_SCHEMES, rng).id;
-  const dnaSchemeId = pickFrom(DNA_STYLE_SCHEMES, rng).id;
+  // Also avoid repeating the most recent color schemes back-to-back
+  const recentSchemeSet = new Set(recentSchemeIds.slice(-3));
+  const proteinPool = PROTEIN_STYLE_SCHEMES.filter((s) => !recentSchemeSet.has(s.id));
+  const dnaPool = DNA_STYLE_SCHEMES.filter((s) => !recentSchemeSet.has(s.id));
+  const proteinSchemeId = pickFrom(proteinPool.length > 0 ? proteinPool : PROTEIN_STYLE_SCHEMES, rng).id;
+  const dnaSchemeId = pickFrom(dnaPool.length > 0 ? dnaPool : DNA_STYLE_SCHEMES, rng).id;
 
   // ~22% chance of an editorial warm daylight gallery plate when paired with print-friendly palettes
   const activeSchemeId = sequenceType === 'dna' ? dnaSchemeId : proteinSchemeId;
@@ -487,9 +519,9 @@ export function pickNextMoodInWave(
     return { candidate, candRank, weight };
   });
 
-  // Deterministic semi-random weighted draw from seedStep
+  // Deterministic semi-random weighted draw with full-avalanche mixing (zero N vs N+1 correlation)
   const totalWeight = scored.reduce((sum, item) => sum + item.weight, 0);
-  const prng = ((Math.imul(seedStep ^ 0x9e3779b9, 1664525) + 1013904223) >>> 0) / 0x100000000;
+  const prng = nextPrng({ s: mixSeed32(seedStep) });
   let threshold = prng * totalWeight;
   let chosen = scored[0];
   for (const item of scored) {

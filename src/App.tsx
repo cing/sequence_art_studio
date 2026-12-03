@@ -55,6 +55,7 @@ import { PreviewStage } from './components/PreviewStage';
 import { StudioSidebar, type SidebarTab } from './components/StudioSidebar';
 import { TopBar } from './components/TopBar';
 import type {
+  ArtMode,
   ArtSettings,
   ExportSettings,
   FastaEntry,
@@ -160,6 +161,8 @@ function App() {
   const remixModeRef = useRef(remixMode);
   remixModeRef.current = remixMode;
   const remixCounterRef = useRef(Math.floor(Date.now() % 100000));
+  const recentRemixModesRef = useRef<ArtMode[]>([]);
+  const recentRemixSchemesRef = useRef<string[]>([]);
   const currentArtModeRef = useRef(artSettings.mode);
   currentArtModeRef.current = artSettings.mode;
   const pendingAutoAdvanceRef = useRef(false);
@@ -570,8 +573,11 @@ function App() {
 
     const seqType = record?.sequenceType ?? 'protein';
     const startScene = remixModeRef.current
-      ? generateRemixScene(null, seqType, ++remixCounterRef.current)
+      ? generateRemixScene(null, seqType, ++remixCounterRef.current, [], [])
       : JUKEBOX_SCENES[jukeboxSceneIdxRef.current % JUKEBOX_SCENES.length];
+    recentRemixModesRef.current = [startScene.mode];
+    recentRemixSchemesRef.current = [seqType === 'dna' ? startScene.dnaSchemeId : startScene.proteinSchemeId];
+    currentArtModeRef.current = startScene.mode;
     setActiveSceneLabel(startScene.label);
     setArtSettings((cur) => applyJukeboxScene(cur, startScene, seqType));
     setJukeboxActive(true);
@@ -678,7 +684,18 @@ function App() {
   const applyNextJukeboxVisual = useCallback((seqType: SequenceType, forceRemix = false) => {
     if (forceRemix || remixModeRef.current) {
       remixCounterRef.current += 1;
-      const remixScene = generateRemixScene(currentArtModeRef.current, seqType, remixCounterRef.current);
+      const remixScene = generateRemixScene(
+        currentArtModeRef.current,
+        seqType,
+        remixCounterRef.current,
+        recentRemixModesRef.current,
+        recentRemixSchemesRef.current,
+      );
+      const prevBag = recentRemixModesRef.current;
+      recentRemixModesRef.current = prevBag.length >= 10 ? [remixScene.mode] : [...prevBag, remixScene.mode];
+      const activeScheme = seqType === 'dna' ? remixScene.dnaSchemeId : remixScene.proteinSchemeId;
+      recentRemixSchemesRef.current = [...recentRemixSchemesRef.current.slice(-4), activeScheme];
+      currentArtModeRef.current = remixScene.mode;
       setActiveSceneLabel(remixScene.label);
       setArtSettings((cur) => applyJukeboxScene(cur, remixScene, seqType));
       return;

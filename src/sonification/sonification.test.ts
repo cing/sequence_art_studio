@@ -229,17 +229,18 @@ describe('sonification & jukebox engine', () => {
     }
   });
 
-  it('generates varied cohesive remix scenes without repeating the immediate previous mode', () => {
+  it('explores all 10 visualization modes across consecutive +1 seeds without getting trapped', () => {
     const base = createDefaultArtSettings();
-    const seenModes = new Set<string>();
-    const seenSchemes = new Set<string>();
+    const seenModesNoBag = new Set<string>();
+    const seenSchemesNoBag = new Set<string>();
     let prevMode: typeof base.mode | null = null;
 
-    for (let i = 1; i <= 40; i += 1) {
-      const remix = generateRemixScene(prevMode, 'protein', i * 37);
+    // 1. Consecutive +1 seeds (matching App.tsx remixCounterRef += 1) must NOT cluster into 2 modes
+    for (let seed = 1001; seed <= 1040; seed += 1) {
+      const remix = generateRemixScene(prevMode, 'protein', seed);
       expect(remix.mode).not.toBe(prevMode);
-      seenModes.add(remix.mode);
-      seenSchemes.add(remix.proteinSchemeId);
+      seenModesNoBag.add(remix.mode);
+      seenSchemesNoBag.add(remix.proteinSchemeId);
 
       const applied = applyJukeboxScene(base, remix, 'protein');
       expect(applied.mode).toBe(remix.mode);
@@ -248,8 +249,26 @@ describe('sonification & jukebox engine', () => {
       prevMode = remix.mode;
     }
 
-    expect(seenModes.size).toBeGreaterThanOrEqual(7);
-    expect(seenSchemes.size).toBeGreaterThanOrEqual(5);
+    expect(seenModesNoBag.size).toBeGreaterThanOrEqual(8);
+    expect(seenSchemesNoBag.size).toBeGreaterThanOrEqual(5);
+
+    // 2. Shuffle-bag rotation guarantees all 10 modes appear in every 10-step round with zero immediate repeats
+    let bag: Array<typeof base.mode> = [];
+    let recentSchemes: string[] = [];
+    let curMode: typeof base.mode | null = null;
+    for (let round = 0; round < 3; round += 1) {
+      const roundModes = new Set<string>();
+      for (let step = 0; step < 10; step += 1) {
+        const seed = 5000 + round * 10 + step;
+        const remix = generateRemixScene(curMode, 'protein', seed, bag, recentSchemes);
+        expect(remix.mode).not.toBe(curMode);
+        roundModes.add(remix.mode);
+        bag = bag.length >= 10 ? [remix.mode] : [...bag, remix.mode];
+        recentSchemes = [...recentSchemes.slice(-4), remix.proteinSchemeId];
+        curMode = remix.mode;
+      }
+      expect(roundModes.size).toBe(10);
+    }
   });
 
   it('gradually lowers and raises BPM across bars without abrupt jumps and shapes DJ bridge curves', () => {
