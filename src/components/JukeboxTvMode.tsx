@@ -9,7 +9,7 @@ import {
   type PlaybackEntry,
   type SequencePalette,
 } from '../sonification';
-import { ShaderBackdrop } from './ShaderBackdrop';
+import { ShaderBackdrop, type ActiveShaderPoint } from './ShaderBackdrop';
 
 export const TV_WIDTH = 1920;
 export const TV_HEIGHT = 1080;
@@ -39,6 +39,7 @@ interface JukeboxTvModeProps {
   activeDrumHits: DrumVoice[];
   beatEnergyRef: MutableRefObject<number>;
   melodyEnergyRef: MutableRefObject<number>;
+  activePointRef: MutableRefObject<ActiveShaderPoint>;
   onTogglePlay: () => void;
   onNextTrack: () => void;
   onPrevTrack: () => void;
@@ -75,6 +76,7 @@ export function JukeboxTvMode({
   activeDrumHits,
   beatEnergyRef,
   melodyEnergyRef,
+  activePointRef,
   onTogglePlay,
   onNextTrack,
   onPrevTrack,
@@ -91,6 +93,34 @@ export function JukeboxTvMode({
   const [fadeKey, setFadeKey] = useState(0);
   const idleTimerRef = useRef<number | null>(null);
   const plaqueTimerRef = useRef<number | null>(null);
+  const svgFrameRef = useRef<HTMLDivElement | null>(null);
+
+  // Subtle GPU-composited audio-reactive saturation & bloom lift on the glyphs in Jukebox TV
+  useEffect(() => {
+    const el = svgFrameRef.current;
+    if (!el || !isPlaying) {
+      if (el) {
+        el.style.removeProperty('--audio-bloom');
+        el.style.removeProperty('--audio-sat');
+      }
+      return;
+    }
+    let raf = 0;
+    let smooth = 0;
+    const tick = () => {
+      const target = Math.min(1, beatEnergyRef.current * 0.8 + melodyEnergyRef.current * 0.6);
+      smooth += (target - smooth) * 0.22;
+      el.style.setProperty('--audio-bloom', `${(smooth * 18).toFixed(1)}px`);
+      el.style.setProperty('--audio-sat', (1 + smooth * 0.22).toFixed(3));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      el.style.removeProperty('--audio-bloom');
+      el.style.removeProperty('--audio-sat');
+    };
+  }, [isPlaying, beatEnergyRef, melodyEnergyRef]);
 
   // Brief gallery plaque reveal whenever specimen or visual style transitions
   useEffect(() => {
@@ -138,32 +168,48 @@ export function JukeboxTvMode({
         mode={shaderMode}
         colors={shaderColors}
         darkMode
+        layer="backdrop"
         beatEnergyRef={beatEnergyRef}
         melodyEnergyRef={melodyEnergyRef}
+        activePointRef={activePointRef}
         className="jukebox-shader-layer"
       />
 
       <div key={fadeKey} className="jukebox-art-wrap">
-        <svg
-          viewBox={`0 0 ${TV_WIDTH} ${TV_HEIGHT}`}
-          width="100%"
-          height="100%"
-          preserveAspectRatio="xMidYMid meet"
-          role="img"
-          aria-label={`${record.displayName ?? 'Sequence'} in ${getModeLabel(artSettings.mode)}`}
-        >
-          {renderSvgFinishDefs(artSettings.svgFinish, `${uid}-tv`)}
-          <g filter={filterId ? `url(#${filterId})` : undefined}>{renderResult.nodes}</g>
-          <SonificationHighlight
-            entry={currentEntry}
-            codonEntries={codonEntries}
-            recentTrail={recentTrail}
-            strikeId={strikeId}
-            strikeDuration={strikeDuration}
-            drumHits={activeDrumHits}
-            darkCanvas
-          />
-        </svg>
+        <div ref={svgFrameRef} className={`jukebox-svg-frame${isPlaying ? ' audio-live' : ''}`}>
+          <svg
+            viewBox={`0 0 ${TV_WIDTH} ${TV_HEIGHT}`}
+            width="100%"
+            height="100%"
+            preserveAspectRatio="xMidYMid meet"
+            role="img"
+            aria-label={`${record.displayName ?? 'Sequence'} in ${getModeLabel(artSettings.mode)}`}
+          >
+            {renderSvgFinishDefs(artSettings.svgFinish, `${uid}-tv`)}
+            <g filter={filterId ? `url(#${filterId})` : undefined}>{renderResult.nodes}</g>
+            <SonificationHighlight
+              entry={currentEntry}
+              codonEntries={codonEntries}
+              recentTrail={recentTrail}
+              strikeId={strikeId}
+              strikeDuration={strikeDuration}
+              drumHits={activeDrumHits}
+              darkCanvas
+            />
+          </svg>
+          {artSettings.shaderOverlay !== false ? (
+            <ShaderBackdrop
+              mode={shaderMode}
+              colors={shaderColors}
+              darkMode
+              layer="overlay"
+              beatEnergyRef={beatEnergyRef}
+              melodyEnergyRef={melodyEnergyRef}
+              activePointRef={activePointRef}
+              className="art-shader-overlay dark"
+            />
+          ) : null}
+        </div>
       </div>
 
       {/* Whisper-quiet museum exhibition plaque: shifts cleanly above control dock when controls are awake */}

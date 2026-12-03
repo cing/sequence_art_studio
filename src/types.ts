@@ -137,6 +137,8 @@ export interface ArtSettings {
   voronoi?: VoronoiSettings;
   chord?: ChordSettings;
   shader?: ShaderMode;
+  shaderOverlay?: boolean;
+  transparentPlate?: boolean;
   svgFinish?: SvgFinishMode;
   showArtBorder: boolean;
   scale: number;

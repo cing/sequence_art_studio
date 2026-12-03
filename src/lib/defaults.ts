@@ -182,6 +182,8 @@ export function createDefaultArtSettings(): ArtSettings {
       arcOpacity: 0.48,
     },
     shader: 'risograph_light',
+    shaderOverlay: true,
+    transparentPlate: false,
     svgFinish: 'none',
     showArtBorder: true,
     canvasBg: '#fbf9f4',

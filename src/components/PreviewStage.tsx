@@ -1,4 +1,4 @@
-import type { MutableRefObject, PointerEvent as ReactPointerEvent, RefObject } from 'react';
+import { useEffect, useRef, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import type { ArtSettings, LayoutResult, SequenceRecord, SonificationMood } from '../types';
 import { isDarkHex } from '../lib/color-utils';
 import { getModeLabel, SONIFICATION_MOOD_OPTIONS } from '../lib/defaults';
@@ -13,7 +13,7 @@ import {
   type PlaybackEntry,
   type SequencePalette,
 } from '../sonification';
-import { ShaderBackdrop } from './ShaderBackdrop';
+import { ShaderBackdrop, type ActiveShaderPoint } from './ShaderBackdrop';
 import { SvgLegend } from './SvgLegend';
 
 interface PreviewStageProps {
@@ -43,6 +43,7 @@ interface PreviewStageProps {
   activeDrumHits: DrumVoice[];
   beatEnergyRef: MutableRefObject<number>;
   melodyEnergyRef: MutableRefObject<number>;
+  activePointRef: MutableRefObject<ActiveShaderPoint>;
   onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
   onPointerMove: (e: ReactPointerEvent<HTMLDivElement>) => void;
   onPointerUp: (e: ReactPointerEvent<HTMLDivElement>) => void;
@@ -83,6 +84,7 @@ export function PreviewStage({
   activeDrumHits,
   beatEnergyRef,
   melodyEnergyRef,
+  activePointRef,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -96,7 +98,35 @@ export function PreviewStage({
   onEndLegendDrag,
 }: PreviewStageProps) {
   const filterId = getSvgFilterId(artSettings.svgFinish, uid);
-  const darkCanvas = isDarkHex(artSettings.canvasBg);
+  const effectiveDarkCanvas = artSettings.transparentPlate ? darkMode : isDarkHex(artSettings.canvasBg);
+  const svgBoxRef = useRef<HTMLDivElement | null>(null);
+
+  // Subtle GPU-composited audio-reactive glow/saturation pulse on the glyphs during Listen mode
+  useEffect(() => {
+    const el = svgBoxRef.current;
+    if (!el || !isPlaying) {
+      if (el) {
+        el.style.removeProperty('--audio-bloom');
+        el.style.removeProperty('--audio-sat');
+      }
+      return;
+    }
+    let raf = 0;
+    let smooth = 0;
+    const tick = () => {
+      const target = Math.min(1, (beatEnergyRef.current * 0.75 + melodyEnergyRef.current * 0.55));
+      smooth += (target - smooth) * 0.22;
+      el.style.setProperty('--audio-bloom', `${(smooth * 14).toFixed(1)}px`);
+      el.style.setProperty('--audio-sat', (1 + smooth * 0.18).toFixed(3));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      el.style.removeProperty('--audio-bloom');
+      el.style.removeProperty('--audio-sat');
+    };
+  }, [isPlaying, beatEnergyRef, melodyEnergyRef]);
 
   // Sliding 20-residue sequence tape centered on active playing residue
   const tapeWindow = (() => {
@@ -126,8 +156,10 @@ export function PreviewStage({
         mode={artSettings.shader ?? 'none'}
         colors={shaderColors}
         darkMode={darkMode}
+        layer="backdrop"
         beatEnergyRef={beatEnergyRef}
         melodyEnergyRef={melodyEnergyRef}
+        activePointRef={activePointRef}
         className="stage-shader-backdrop"
       />
 
@@ -165,58 +197,77 @@ export function PreviewStage({
             onDoubleClick={onResetView}
             title="Drag to pan · Double-click to reset view"
           >
-            <svg
-              ref={svgRef}
-              viewBox={`0 0 ${layout.widthPx} ${layout.heightPx}`}
-              data-art-mode={artSettings.mode}
-              role="img"
-              aria-label="Sequence art preview"
-              width="100%"
-              height="100%"
-              preserveAspectRatio="xMidYMid meet"
+            <div
+              ref={svgBoxRef}
+              className={`stage-svg-box${isPlaying ? ' audio-live' : ''}${artSettings.transparentPlate ? ' glass-plate' : ''}`}
+              style={{ aspectRatio: `${layout.widthPx} / ${layout.heightPx}` }}
             >
-              {renderSvgFinishDefs(artSettings.svgFinish, uid)}
-              {renderSurface(layout.widthPx, layout.heightPx, artSettings.canvasBg)}
+              <svg
+                ref={svgRef}
+                viewBox={`0 0 ${layout.widthPx} ${layout.heightPx}`}
+                data-art-mode={artSettings.mode}
+                role="img"
+                aria-label="Sequence art preview"
+                width="100%"
+                height="100%"
+                preserveAspectRatio="xMidYMid meet"
+              >
+                {renderSvgFinishDefs(artSettings.svgFinish, uid)}
+                {artSettings.transparentPlate ? null : renderSurface(layout.widthPx, layout.heightPx, artSettings.canvasBg)}
 
-              <g filter={filterId ? `url(#${filterId})` : undefined}>{renderResult?.nodes}</g>
+                <g filter={filterId ? `url(#${filterId})` : undefined}>{renderResult?.nodes}</g>
 
-              <SonificationHighlight
-                entry={currentEntry}
-                codonEntries={codonEntries}
-                recentTrail={recentTrail}
-                strikeId={strikeId}
-                strikeDuration={strikeDuration}
-                drumHits={activeDrumHits}
-                darkCanvas={darkCanvas}
-              />
+                <SonificationHighlight
+                  entry={currentEntry}
+                  codonEntries={codonEntries}
+                  recentTrail={recentTrail}
+                  strikeId={strikeId}
+                  strikeDuration={strikeDuration}
+                  drumHits={activeDrumHits}
+                  darkCanvas={effectiveDarkCanvas}
+                />
 
-              {artSettings.showArtBorder ? (
-                <rect
-                  x={layout.artRect.x}
-                  y={layout.artRect.y}
-                  width={layout.artRect.width}
-                  height={layout.artRect.height}
-                  fill="none"
-                  stroke={darkCanvas ? 'rgba(244, 240, 232, 0.16)' : 'rgba(23, 22, 20, 0.14)'}
-                  strokeWidth={Math.max(1, Math.round(layout.widthPx * 0.001))}
+                {artSettings.showArtBorder ? (
+                  <rect
+                    x={layout.artRect.x}
+                    y={layout.artRect.y}
+                    width={layout.artRect.width}
+                    height={layout.artRect.height}
+                    fill="none"
+                    stroke={effectiveDarkCanvas ? 'rgba(244, 240, 232, 0.16)' : 'rgba(23, 22, 20, 0.14)'}
+                    strokeWidth={Math.max(1, Math.round(layout.widthPx * 0.001))}
+                  />
+                ) : null}
+
+                {legendLayout ? (
+                  <SvgLegend
+                    legendLayout={legendLayout}
+                    legendEntries={legendEntries}
+                    record={record}
+                    artSettings={artSettings}
+                    wangTerrainStates={wangTerrainStates}
+                    layoutWidthPx={layout.widthPx}
+                    darkMode={effectiveDarkCanvas}
+                    onStartDrag={onStartLegendDrag}
+                    onMoveDrag={onMoveLegendDrag}
+                    onEndDrag={onEndLegendDrag}
+                  />
+                ) : null}
+              </svg>
+
+              {artSettings.shader && artSettings.shader !== 'none' && artSettings.shaderOverlay !== false ? (
+                <ShaderBackdrop
+                  mode={artSettings.shader}
+                  colors={shaderColors}
+                  darkMode={effectiveDarkCanvas}
+                  layer="overlay"
+                  beatEnergyRef={beatEnergyRef}
+                  melodyEnergyRef={melodyEnergyRef}
+                  activePointRef={activePointRef}
+                  className={`art-shader-overlay${effectiveDarkCanvas ? ' dark' : ' light'}`}
                 />
               ) : null}
-
-              {legendLayout ? (
-                <SvgLegend
-                  legendLayout={legendLayout}
-                  legendEntries={legendEntries}
-                  record={record}
-                  artSettings={artSettings}
-                  wangTerrainStates={wangTerrainStates}
-                  layoutWidthPx={layout.widthPx}
-                  darkMode={darkCanvas}
-                  onStartDrag={onStartLegendDrag}
-                  onMoveDrag={onMoveLegendDrag}
-                  onEndDrag={onEndLegendDrag}
-                />
-              ) : null}
-            </svg>
+            </div>
           </div>
         ) : (
           <div className="stage-empty">

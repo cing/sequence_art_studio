@@ -790,6 +790,19 @@ export function StudioSidebar({
                 </label>
               </div>
 
+              {artSettings.shader && artSettings.shader !== 'none' ? (
+                <label className="check-item">
+                  <input
+                    type="checkbox"
+                    checked={artSettings.shaderOverlay !== false}
+                    onChange={(e) =>
+                      onUpdateArtSettings((c) => ({ ...c, shaderOverlay: e.target.checked }))
+                    }
+                  />
+                  <span>Cast shader light &amp; sonic bloom over glyphs</span>
+                </label>
+              ) : null}
+
               <label className="field">
                 <span>Sonification Mood</span>
                 <select value={mood} onChange={(e) => onChangeMood(e.target.value as SonificationMood)}>
@@ -892,19 +905,45 @@ export function StudioSidebar({
                     <button
                       key={preset.label}
                       type="button"
-                      className={`ground-chip${artSettings.canvasBg.toLowerCase() === preset.color ? ' active' : ''}`}
-                      onClick={() => onUpdateArtSettings((c) => ({ ...c, canvasBg: preset.color }))}
+                      className={`ground-chip${!artSettings.transparentPlate && artSettings.canvasBg.toLowerCase() === preset.color ? ' active' : ''}`}
+                      onClick={() =>
+                        onUpdateArtSettings((c) => ({
+                          ...c,
+                          transparentPlate: false,
+                          canvasBg: preset.color,
+                        }))
+                      }
                     >
                       <span className="ground-dot" style={{ background: preset.color }} />
                       {preset.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    className={`ground-chip${artSettings.transparentPlate ? ' active' : ''}`}
+                    onClick={() =>
+                      onUpdateArtSettings((c) => ({
+                        ...c,
+                        transparentPlate: !c.transparentPlate,
+                      }))
+                    }
+                    title="Transparent glass plate — lets WebGL shader shine directly through artwork negative space"
+                  >
+                    <span className="ground-dot glass" />
+                    Glass
+                  </button>
                   <input
                     type="color"
                     className="swatch-input compact"
                     aria-label="Custom canvas background color"
                     value={artSettings.canvasBg}
-                    onChange={(e) => onUpdateArtSettings((c) => ({ ...c, canvasBg: e.target.value }))}
+                    onChange={(e) =>
+                      onUpdateArtSettings((c) => ({
+                        ...c,
+                        transparentPlate: false,
+                        canvasBg: e.target.value,
+                      }))
+                    }
                   />
                 </div>
               </div>

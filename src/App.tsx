@@ -37,7 +37,8 @@ import {
   pickNextIndex,
   useSonification,
 } from './sonification';
-import { JukeboxTvMode, TV_ART_RECT } from './components/JukeboxTvMode';
+import { JukeboxTvMode, TV_ART_RECT, TV_HEIGHT, TV_WIDTH } from './components/JukeboxTvMode';
+import type { ActiveShaderPoint } from './components/ShaderBackdrop';
 import { PreviewStage } from './components/PreviewStage';
 import { StudioSidebar, type SidebarTab } from './components/StudioSidebar';
 import { TopBar } from './components/TopBar';
@@ -107,6 +108,7 @@ function App() {
   const uidRef = useRef(`seq-art-${Math.random().toString(36).slice(2, 9)}`);
   const beatEnergyRef = useRef(0);
   const melodyEnergyRef = useRef(0);
+  const activePointRef = useRef<ActiveShaderPoint>({ nx: 0.5, ny: 0.5, energy: 0 });
 
   const previewDragRef = useRef<{
     pointerId: number;
@@ -267,6 +269,21 @@ function App() {
     onBarDownbeat: handleBarDownbeat,
   });
   isPlayingRef.current = isPlaying;
+
+  // Feed exact normalized coordinates of the struck glyph into the WebGL shader light field
+  useEffect(() => {
+    if (!currentEntry || !isPlaying) {
+      activePointRef.current.energy = 0;
+      return;
+    }
+    const vbWidth = jukeboxActive ? TV_WIDTH : layout.widthPx;
+    const vbHeight = jukeboxActive ? TV_HEIGHT : layout.heightPx;
+    activePointRef.current = {
+      nx: clamp(currentEntry.cx / Math.max(1, vbWidth), 0, 1),
+      ny: clamp(currentEntry.cy / Math.max(1, vbHeight), 0, 1),
+      energy: 1,
+    };
+  }, [currentEntry, strikeId, isPlaying, jukeboxActive, layout.widthPx, layout.heightPx]);
 
   const shaderColors = useMemo<[string, string, string, string]>(() => {
     if (!record) return ['#2a9d8f', '#c8422b', '#24527a', '#e5a01d'];
@@ -861,6 +878,7 @@ function App() {
         activeDrumHits={activeDrumHits}
         beatEnergyRef={beatEnergyRef}
         melodyEnergyRef={melodyEnergyRef}
+        activePointRef={activePointRef}
         onTogglePlay={toggleSonification}
         onNextTrack={() => advanceJukeboxTrack(1)}
         onPrevTrack={() => advanceJukeboxTrack(-1)}
@@ -960,6 +978,7 @@ function App() {
           activeDrumHits={activeDrumHits}
           beatEnergyRef={beatEnergyRef}
           melodyEnergyRef={melodyEnergyRef}
+          activePointRef={activePointRef}
           onPointerDown={handlePreviewPointerDown}
           onPointerMove={handlePreviewPointerMove}
           onPointerUp={handlePreviewPointerEnd}
