@@ -158,16 +158,28 @@ export function buildTruchetModel(
   const maxColumns = Math.max(1, Math.min(240, sampled.length));
   const minColumns = Math.min(4, maxColumns);
   const desiredColumns = Math.round(baseColumns * (0.58 + density * 0.8));
-  const columns = Math.max(minColumns, Math.min(maxColumns, desiredColumns));
-  const rows = Math.max(1, Math.ceil(sampled.length / columns));
+  let columns = Math.max(minColumns, Math.min(maxColumns, desiredColumns));
+  let rows = Math.max(1, Math.ceil(sampled.length / columns));
 
-  const tileSpan = Math.min(rect.width / columns, rect.height / rows);
+  let tileSpan: number;
+  let totalSlots = sampled.length;
+  let gapRatio = clamp((spacing - 0.55) / 1.15, 0, 1) * 0.1;
+
+  if (settings.fullBleed) {
+    tileSpan = Math.max(24, Math.max(rect.width / columns, rect.height / rows));
+    columns = Math.ceil(rect.width / tileSpan) + 2;
+    rows = Math.ceil(rect.height / tileSpan) + 2;
+    totalSlots = columns * rows;
+    gapRatio = 0;
+  } else {
+    tileSpan = Math.min(rect.width / columns, rect.height / rows);
+  }
+
   const gridWidth = tileSpan * columns;
   const gridHeight = tileSpan * rows;
   const originX = rect.x + (rect.width - gridWidth) * 0.5;
   const originY = rect.y + (rect.height - gridHeight) * 0.5;
 
-  const gapRatio = clamp((spacing - 0.55) / 1.15, 0, 1) * 0.1;
   const size = tileSpan * (1 - gapRatio);
   const inset = (tileSpan - size) * 0.5;
 
@@ -176,8 +188,8 @@ export function buildTruchetModel(
   const overrides = settings.truchet.tileOverrides;
   const validOrientations = VARIANT_ORIENTATIONS[variant];
 
-  for (let i = 0; i < sampled.length; i += 1) {
-    const residue = sampled[i];
+  for (let i = 0; i < totalSlots; i += 1) {
+    const residue = sampled[i % sampled.length];
     const row = Math.floor(i / columns);
     const col = i % columns;
     const hash = residueHash(i, residue, 'truchet');

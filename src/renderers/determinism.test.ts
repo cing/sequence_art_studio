@@ -370,4 +370,31 @@ describe('renderer determinism', () => {
       expect(out.playbackEntries.length).toBeGreaterThan(0);
     }
   });
+
+  it('fullBleed tiling covers the entire TV rect edge-to-edge while keeping playback highlights safely in-bounds', () => {
+    const tvRect = { x: 0, y: 0, width: 1280, height: 800 };
+    const seq = 'MVLSPADKTNVKAAWGKVGAHAGEYGAEALERMFLSFPTTKTYFPHFDLSHGSAQVKGHGKKVA';
+    const fullSettings = { ...settings, mode: 'celtic_knot' as const, fullBleed: true };
+
+    const model = buildCelticKnotModel(seq, tvRect, fullSettings, 'protein');
+    const minX = Math.min(...model.tiles.map((t) => t.x));
+    const maxX = Math.max(...model.tiles.map((t) => t.x + t.size));
+    const minY = Math.min(...model.tiles.map((t) => t.y));
+    const maxY = Math.max(...model.tiles.map((t) => t.y + t.size));
+
+    expect(minX).toBeLessThanOrEqual(0);
+    expect(maxX).toBeGreaterThanOrEqual(tvRect.width);
+    expect(minY).toBeLessThanOrEqual(0);
+    expect(maxY).toBeGreaterThanOrEqual(tvRect.height);
+
+    const rendered = renderArt(seq, 'protein', tvRect, fullSettings, 'uid-tv-bleed');
+    expect(rendered.playbackEntries.length).toBeGreaterThan(0);
+    for (const entry of rendered.playbackEntries) {
+      expect(entry.cx).toBeGreaterThan(0);
+      expect(entry.cx).toBeLessThan(tvRect.width);
+      expect(entry.cy).toBeGreaterThan(0);
+      expect(entry.cy).toBeLessThan(tvRect.height);
+      expect(entry.seqIndex).toBeLessThan(seq.length);
+    }
+  });
 });

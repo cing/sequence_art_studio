@@ -146,6 +146,7 @@ export function applyJukeboxScene(
     canvasBg: scene.canvasBg,
     shader: scene.shader,
     svgFinish: scene.svgFinish,
+    fullBleed: true,
     showArtBorder: false,
     glyphLabels: {
       ...current.glyphLabels,

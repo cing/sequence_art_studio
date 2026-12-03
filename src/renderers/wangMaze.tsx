@@ -549,7 +549,8 @@ export function buildWangMazeModel(
   const spacing = clamp(settings.spacing, 0.55, 1.7);
 
   const maxTiles = Math.round(1800 + density * 7000);
-  const { sampled, step } = sampleSequence(sequence, maxTiles);
+  const { sampled: initialSampled, step } = sampleSequence(sequence, maxTiles);
+  let sampled = initialSampled;
   const totalLength = sequence.length;
   const variant = resolveWangVariant(settings);
   const lockSymbolTiles = shouldLockSymbolTiles(settings);
@@ -577,19 +578,37 @@ export function buildWangMazeModel(
   const maxColumns = Math.max(1, Math.min(220, sampled.length));
   const minColumns = Math.min(4, maxColumns);
   const desiredColumns = Math.round(baseColumns * (0.55 + density * 0.78));
-  const columns = Math.max(minColumns, Math.min(maxColumns, desiredColumns));
-  const rows = Math.max(1, Math.ceil(sampled.length / columns));
+  let columns = Math.max(minColumns, Math.min(maxColumns, desiredColumns));
+  let rows = Math.max(1, Math.ceil(sampled.length / columns));
+
+  let tileSpan: number;
+  let gapRatio = clamp((spacing - 0.55) / 1.15, 0, 1) * 0.08;
+
+  if (settings.fullBleed) {
+    tileSpan = Math.max(24, Math.max(rect.width / columns, rect.height / rows));
+    columns = Math.ceil(rect.width / tileSpan) + 2;
+    rows = Math.ceil(rect.height / tileSpan) + 2;
+    gapRatio = 0;
+    const totalNeeded = columns * rows;
+    if (totalNeeded > sampled.length) {
+      let repeated = '';
+      while (repeated.length < totalNeeded) {
+        repeated += sampled;
+      }
+      sampled = repeated.slice(0, totalNeeded);
+    }
+  } else {
+    tileSpan = Math.min(rect.width / columns, rect.height / rows);
+  }
 
   const hasCell = (row: number, col: number): boolean =>
     row >= 0 && col >= 0 && row < rows && col < columns && row * columns + col < sampled.length;
 
-  const tileSpan = Math.min(rect.width / columns, rect.height / rows);
   const gridWidth = tileSpan * columns;
   const gridHeight = tileSpan * rows;
   const originX = rect.x + (rect.width - gridWidth) * 0.5;
   const originY = rect.y + (rect.height - gridHeight) * 0.5;
 
-  const gapRatio = clamp((spacing - 0.55) / 1.15, 0, 1) * 0.08;
   const size = tileSpan * (1 - gapRatio);
   const inset = (tileSpan - size) * 0.5;
 

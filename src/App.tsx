@@ -37,7 +37,7 @@ import {
   pickNextIndex,
   useSonification,
 } from './sonification';
-import { JukeboxTvMode, TV_ART_RECT, TV_HEIGHT, TV_WIDTH } from './components/JukeboxTvMode';
+import { JukeboxTvMode, computeTvArtRect, isFullBleedTvMode } from './components/JukeboxTvMode';
 import type { ActiveShaderPoint } from './components/ShaderBackdrop';
 import { PreviewStage } from './components/PreviewStage';
 import { StudioSidebar, type SidebarTab } from './components/StudioSidebar';
@@ -94,6 +94,23 @@ function App() {
   const [styleIntervalSec, setStyleIntervalSec] = useState(18);
   const [jukeboxTrackIdx, setJukeboxTrackIdx] = useState(0);
   const [jukeboxSceneIdx, setJukeboxSceneIdx] = useState(0);
+  const [tvViewport, setTvViewport] = useState(() => ({
+    width: typeof window !== 'undefined' ? Math.max(640, window.innerWidth) : 1920,
+    height: typeof window !== 'undefined' ? Math.max(400, window.innerHeight) : 1080,
+  }));
+
+  useEffect(() => {
+    if (!jukeboxActive) return;
+    const syncViewport = () => {
+      setTvViewport({
+        width: Math.max(640, window.innerWidth),
+        height: Math.max(400, window.innerHeight),
+      });
+    };
+    syncViewport();
+    window.addEventListener('resize', syncViewport);
+    return () => window.removeEventListener('resize', syncViewport);
+  }, [jukeboxActive]);
 
   const savedStudioSettingsRef = useRef<ArtSettings | null>(null);
   const styleTickCountRef = useRef(0);
@@ -231,10 +248,16 @@ function App() {
     return renderArt(record.sequence, record.sequenceType, layout.artRect, artSettings, uidRef.current);
   }, [record, layout.artRect, artSettings, jukeboxActive]);
 
+  const tvIsFullBleed = isFullBleedTvMode(artSettings);
+  const tvArtRect = useMemo(
+    () => computeTvArtRect(tvViewport.width, tvViewport.height, artSettings),
+    [tvViewport.width, tvViewport.height, artSettings],
+  );
+
   const tvRenderResult = useMemo(() => {
     if (!record || !jukeboxActive) return null;
-    return renderArt(record.sequence, record.sequenceType, TV_ART_RECT, artSettings, `${uidRef.current}-tv`);
-  }, [record, artSettings, jukeboxActive]);
+    return renderArt(record.sequence, record.sequenceType, tvArtRect, artSettings, `${uidRef.current}-tv`);
+  }, [record, tvArtRect, artSettings, jukeboxActive]);
 
   const activePlaybackMap = jukeboxActive
     ? (tvRenderResult?.playbackEntries ?? null)
@@ -276,14 +299,14 @@ function App() {
       activePointRef.current.energy = 0;
       return;
     }
-    const vbWidth = jukeboxActive ? TV_WIDTH : layout.widthPx;
-    const vbHeight = jukeboxActive ? TV_HEIGHT : layout.heightPx;
+    const vbWidth = jukeboxActive ? tvViewport.width : layout.widthPx;
+    const vbHeight = jukeboxActive ? tvViewport.height : layout.heightPx;
     activePointRef.current = {
       nx: clamp(currentEntry.cx / Math.max(1, vbWidth), 0, 1),
       ny: clamp(currentEntry.cy / Math.max(1, vbHeight), 0, 1),
       energy: 1,
     };
-  }, [currentEntry, strikeId, isPlaying, jukeboxActive, layout.widthPx, layout.heightPx]);
+  }, [currentEntry, strikeId, isPlaying, jukeboxActive, tvViewport.width, tvViewport.height, layout.widthPx, layout.heightPx]);
 
   const shaderColors = useMemo<[string, string, string, string]>(() => {
     if (!record) return ['#2a9d8f', '#c8422b', '#24527a', '#e5a01d'];
@@ -858,6 +881,9 @@ function App() {
         record={record}
         artSettings={artSettings}
         renderResult={tvRenderResult}
+        viewportWidth={tvViewport.width}
+        viewportHeight={tvViewport.height}
+        isFullBleed={tvIsFullBleed}
         shaderColors={shaderColors}
         uid={uidRef.current}
         isPlaying={isPlaying}

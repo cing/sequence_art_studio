@@ -11,14 +11,39 @@ import {
 } from '../sonification';
 import { ShaderBackdrop, type ActiveShaderPoint } from './ShaderBackdrop';
 
-export const TV_WIDTH = 1920;
-export const TV_HEIGHT = 1080;
-export const TV_ART_RECT = { x: 80, y: 54, width: 1760, height: 972 };
+export function isFullBleedTvMode(settings: ArtSettings): boolean {
+  return (
+    settings.mode === 'celtic_knot' ||
+    settings.mode === 'truchet_tiles' ||
+    settings.mode === 'wang_maze' ||
+    settings.mode === 'hex_weave' ||
+    settings.mode === 'ribbon_stripes' ||
+    (settings.mode === 'voronoi_cells' && settings.voronoi?.distribution === 'jitter_grid')
+  );
+}
+
+export function computeTvArtRect(width: number, height: number, settings: ArtSettings) {
+  if (isFullBleedTvMode(settings)) {
+    return { x: 0, y: 0, width, height };
+  }
+  // Generous vertical breathing room so Contact Chords / Radial Bloom / Voronoi Rose ripples never clip top/bottom!
+  const padY = Math.round(height * 0.095);
+  const padX = Math.round(width * 0.055);
+  return {
+    x: padX,
+    y: padY,
+    width: Math.max(100, width - padX * 2),
+    height: Math.max(100, height - padY * 2),
+  };
+}
 
 interface JukeboxTvModeProps {
   record: SequenceRecord;
   artSettings: ArtSettings;
   renderResult: RenderOutput;
+  viewportWidth: number;
+  viewportHeight: number;
+  isFullBleed: boolean;
   shaderColors: [string, string, string, string];
   uid: string;
   isPlaying: boolean;
@@ -56,6 +81,9 @@ export function JukeboxTvMode({
   record,
   artSettings,
   renderResult,
+  viewportWidth,
+  viewportHeight,
+  isFullBleed,
   shaderColors,
   uid,
   isPlaying,
@@ -175,12 +203,13 @@ export function JukeboxTvMode({
         className="jukebox-shader-layer"
       />
 
-      <div key={fadeKey} className="jukebox-art-wrap">
+      <div key={fadeKey} className={`jukebox-art-wrap${isFullBleed ? ' full-bleed' : ''}`}>
         <div ref={svgFrameRef} className={`jukebox-svg-frame${isPlaying ? ' audio-live' : ''}`}>
           <svg
-            viewBox={`0 0 ${TV_WIDTH} ${TV_HEIGHT}`}
+            viewBox={`0 0 ${viewportWidth} ${viewportHeight}`}
             width="100%"
             height="100%"
+            overflow="visible"
             preserveAspectRatio="xMidYMid meet"
             role="img"
             aria-label={`${record.displayName ?? 'Sequence'} in ${getModeLabel(artSettings.mode)}`}

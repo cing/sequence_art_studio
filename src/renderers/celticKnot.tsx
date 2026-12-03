@@ -47,25 +47,39 @@ export function buildCelticKnotModel(
 
   const aspect = rect.width / Math.max(1, rect.height);
   const baseCols = Math.max(3, Math.round(Math.sqrt(count * aspect)));
-  const columns = clamp(Math.round(baseCols * Math.sqrt(density)), 3, Math.max(3, count));
-  const rows = Math.ceil(count / columns);
-
   const spacing = clamp(settings.spacing, 0.5, 2.0);
-  const rawTileSize = Math.min(rect.width / columns, rect.height / rows);
-  const tileSize = Math.max(8, rawTileSize * clamp(1 - (spacing - 1) * 0.16, 0.72, 1.0));
+  let columns = clamp(Math.round(baseCols * Math.sqrt(density)), 3, Math.max(3, count));
+  let rows = Math.ceil(count / columns);
+
+  let tileSize: number;
+  let totalSlots = count;
+
+  if (settings.fullBleed) {
+    // Cover the entire viewport edge-to-edge with overscan so ribbons flow smoothly past all 4 screen borders
+    const coverTile = Math.max(rect.width / columns, rect.height / rows);
+    tileSize = Math.max(24, coverTile);
+    columns = Math.ceil(rect.width / tileSize) + 2;
+    rows = Math.ceil(rect.height / tileSize) + 2;
+    totalSlots = columns * rows;
+  } else {
+    const rawTileSize = Math.min(rect.width / columns, rect.height / rows);
+    tileSize = Math.max(8, rawTileSize * clamp(1 - (spacing - 1) * 0.16, 0.72, 1.0));
+  }
+
   const gridWidth = columns * tileSize;
   const gridHeight = rows * tileSize;
   const originX = rect.x + (rect.width - gridWidth) * 0.5;
   const originY = rect.y + (rect.height - gridHeight) * 0.5;
 
   const tiles: CelticTile[] = [];
-  for (let i = 0; i < count; i += 1) {
+  for (let i = 0; i < totalSlots; i += 1) {
     const row = Math.floor(i / columns);
     const col = i % columns;
-    const residue = sampled[i];
+    const seqSlot = i % count;
+    const residue = sampled[seqSlot];
     const style = getStyleForSequenceSymbol(residue, sequenceType, settings);
     // Secondary strand borrows color from its vertical/adjacent neighbor for rich woven continuity
-    const neighborIndex = i >= columns ? i - columns : (i + 1) % count;
+    const neighborIndex = seqSlot >= columns ? (seqSlot - columns + count) % count : (seqSlot + 1) % count;
     const neighborStyle = getStyleForSequenceSymbol(sampled[neighborIndex], sequenceType, settings);
 
     const h = residueHash(i, residue, 'celtic-knot');

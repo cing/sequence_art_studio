@@ -142,13 +142,24 @@ export function buildHexWeaveModel(
   const maxColumns = Math.max(1, Math.min(260, sampled.length));
   const minColumns = Math.min(4, maxColumns);
   const desiredColumns = Math.round(baseColumns * (0.6 + density * 0.72));
-  const columns = Math.max(minColumns, Math.min(maxColumns, desiredColumns));
-  const rows = Math.max(1, Math.ceil(sampled.length / columns));
+  let columns = Math.max(minColumns, Math.min(maxColumns, desiredColumns));
+  let rows = Math.max(1, Math.ceil(sampled.length / columns));
 
   const sqrt3 = Math.sqrt(3);
   const radiusFromWidth = rect.width / (2 + sqrt3 * (columns - 1 + (rows > 1 ? 0.5 : 0)));
   const radiusFromHeight = rect.height / (2 + 1.5 * Math.max(0, rows - 1));
-  const baseRadius = Math.max(1.2, Math.min(radiusFromWidth, radiusFromHeight));
+
+  let baseRadius: number;
+  let totalSlots = sampled.length;
+  if (settings.fullBleed) {
+    baseRadius = Math.max(14, Math.max(radiusFromWidth, radiusFromHeight));
+    columns = Math.ceil(rect.width / (sqrt3 * baseRadius)) + 2;
+    rows = Math.ceil(rect.height / (1.5 * baseRadius)) + 2;
+    totalSlots = columns * rows;
+  } else {
+    baseRadius = Math.max(1.2, Math.min(radiusFromWidth, radiusFromHeight));
+  }
+
   const hStep = sqrt3 * baseRadius;
   const vStep = 1.5 * baseRadius;
 
@@ -157,14 +168,14 @@ export function buildHexWeaveModel(
   const originX = rect.x + (rect.width - gridWidth) * 0.5;
   const originY = rect.y + (rect.height - gridHeight) * 0.5;
 
-  const gapRatio = clamp((spacing - 0.55) / 1.15, 0, 1) * 0.34;
+  const gapRatio = settings.fullBleed ? 0.04 : clamp((spacing - 0.55) / 1.15, 0, 1) * 0.34;
   const scaleFactor = clamp(0.82 + settings.scale * 0.24, 0.64, 1.08);
   const radius = Math.max(1, baseRadius * scaleFactor * (1 - gapRatio));
 
   const cells: HexWeaveCell[] = [];
 
-  for (let i = 0; i < sampled.length; i += 1) {
-    const residue = sampled[i];
+  for (let i = 0; i < totalSlots; i += 1) {
+    const residue = sampled[i % sampled.length];
     const row = Math.floor(i / columns);
     const rowOffset = i % columns;
     const col = row % 2 === 0 ? rowOffset : columns - 1 - rowOffset;

@@ -28,6 +28,34 @@ function warningForStep(step: number): string | undefined {
   return step > 1 ? `Showing every ${step}th symbol for readability.` : undefined;
 }
 
+/**
+ * In full-bleed TV tiling modes, keep playback highlights strictly inside the visible screen
+ * (avoiding overscan edge tiles where ripples would be clipped) and wrap seqIndex safely.
+ */
+function finalizePlaybackEntries(
+  entries: PlaybackEntry[],
+  rect: Rect,
+  sequenceLength: number,
+  fullBleed?: boolean,
+): PlaybackEntry[] {
+  if (!fullBleed || entries.length === 0) return entries;
+  const padX = Math.min(rect.width * 0.06, 64);
+  const padY = Math.min(rect.height * 0.08, 64);
+  const minX = rect.x + padX;
+  const maxX = rect.x + rect.width - padX;
+  const minY = rect.y + padY;
+  const maxY = rect.y + rect.height - padY;
+
+  const visible = entries
+    .filter((e) => e.cx >= minX && e.cx <= maxX && e.cy >= minY && e.cy <= maxY)
+    .map((e) => ({
+      ...e,
+      seqIndex: sequenceLength > 0 ? e.seqIndex % sequenceLength : 0,
+    }));
+
+  return visible.length > 0 ? visible : entries;
+}
+
 export function renderArt(
   sequence: string,
   sequenceType: SequenceType,
@@ -94,6 +122,13 @@ export function renderArt(
 
   if (settings.mode === 'truchet_tiles') {
     const model = buildTruchetModel(sequence, rect, settings, sequenceType);
+    const rawEntries = model.tiles.map((t) => ({
+      seqIndex: t.index,
+      residue: t.residue,
+      cx: t.x + t.size * 0.5,
+      cy: t.y + t.size * 0.5,
+      size: t.size,
+    }));
     return {
       nodes: <>{renderTruchetModel(model, settings)}</>,
       summary: {
@@ -101,18 +136,19 @@ export function renderArt(
         total: model.totalLength,
         warning: warningForStep(model.step),
       },
-      playbackEntries: model.tiles.map((t) => ({
-        seqIndex: t.index,
-        residue: t.residue,
-        cx: t.x + t.size * 0.5,
-        cy: t.y + t.size * 0.5,
-        size: t.size,
-      })),
+      playbackEntries: finalizePlaybackEntries(rawEntries, rect, sequence.length, settings.fullBleed),
     };
   }
 
   if (settings.mode === 'hex_weave') {
     const model = buildHexWeaveModel(sequence, rect, settings, sequenceType);
+    const rawEntries = model.cells.map((c) => ({
+      seqIndex: c.index,
+      residue: c.residue,
+      cx: c.cx,
+      cy: c.cy,
+      size: c.radius * 2,
+    }));
     return {
       nodes: <>{renderHexWeaveModel(model, settings)}</>,
       summary: {
@@ -120,13 +156,7 @@ export function renderArt(
         total: model.totalLength,
         warning: warningForStep(model.step),
       },
-      playbackEntries: model.cells.map((c) => ({
-        seqIndex: c.index,
-        residue: c.residue,
-        cx: c.cx,
-        cy: c.cy,
-        size: c.radius * 2,
-      })),
+      playbackEntries: finalizePlaybackEntries(rawEntries, rect, sequence.length, settings.fullBleed),
     };
   }
 
@@ -151,6 +181,13 @@ export function renderArt(
 
   if (settings.mode === 'celtic_knot') {
     const model = buildCelticKnotModel(sequence, rect, settings, sequenceType);
+    const rawEntries = model.tiles.map((t) => ({
+      seqIndex: t.index,
+      residue: t.residue,
+      cx: t.x + t.size * 0.5,
+      cy: t.y + t.size * 0.5,
+      size: t.size,
+    }));
     return {
       nodes: <>{renderCelticKnot(model, settings)}</>,
       summary: {
@@ -158,18 +195,19 @@ export function renderArt(
         total: model.totalLength,
         warning: warningForStep(model.step),
       },
-      playbackEntries: model.tiles.map((t) => ({
-        seqIndex: t.index,
-        residue: t.residue,
-        cx: t.x + t.size * 0.5,
-        cy: t.y + t.size * 0.5,
-        size: t.size,
-      })),
+      playbackEntries: finalizePlaybackEntries(rawEntries, rect, sequence.length, settings.fullBleed),
     };
   }
 
   if (settings.mode === 'voronoi_cells') {
     const model = buildVoronoiModel(sequence, rect, settings, sequenceType);
+    const rawEntries = model.cells.map((c) => ({
+      seqIndex: c.index,
+      residue: c.residue,
+      cx: c.cx,
+      cy: c.cy,
+      size: c.approxRadius * 1.8,
+    }));
     return {
       nodes: <>{renderVoronoiCells(model, settings)}</>,
       summary: {
@@ -177,13 +215,12 @@ export function renderArt(
         total: model.totalLength,
         warning: warningForStep(model.step),
       },
-      playbackEntries: model.cells.map((c) => ({
-        seqIndex: c.index,
-        residue: c.residue,
-        cx: c.cx,
-        cy: c.cy,
-        size: c.approxRadius * 1.8,
-      })),
+      playbackEntries: finalizePlaybackEntries(
+        rawEntries,
+        rect,
+        sequence.length,
+        settings.fullBleed && model.distribution === 'jitter_grid',
+      ),
     };
   }
 
@@ -207,6 +244,13 @@ export function renderArt(
   }
 
   const model = buildWangMazeModel(sequence, rect, settings, sequenceType);
+  const rawWangEntries = model.tiles.map((t) => ({
+    seqIndex: t.index,
+    residue: t.residue,
+    cx: t.x + t.size * 0.5,
+    cy: t.y + t.size * 0.5,
+    size: t.size,
+  }));
   return {
     nodes: <>{renderWangMaze(model, settings)}</>,
     summary: {
@@ -214,12 +258,6 @@ export function renderArt(
       total: model.totalLength,
       warning: warningForStep(model.step),
     },
-    playbackEntries: model.tiles.map((t) => ({
-      seqIndex: t.index,
-      residue: t.residue,
-      cx: t.x + t.size * 0.5,
-      cy: t.y + t.size * 0.5,
-      size: t.size,
-    })),
+    playbackEntries: finalizePlaybackEntries(rawWangEntries, rect, sequence.length, settings.fullBleed),
   };
 }

@@ -139,6 +139,7 @@ export interface ArtSettings {
   shader?: ShaderMode;
   shaderOverlay?: boolean;
   transparentPlate?: boolean;
+  fullBleed?: boolean;
   svgFinish?: SvgFinishMode;
   showArtBorder: boolean;
   scale: number;

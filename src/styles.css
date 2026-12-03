@@ -1019,9 +1019,6 @@ h3 {
   position: relative;
   width: 100%;
   height: 100%;
-  max-width: calc(96vh * 16 / 9);
-  max-height: calc(96vw * 9 / 16);
-  aspect-ratio: 16 / 9;
 }
 
 .jukebox-svg-frame.audio-live svg {
@@ -1218,11 +1215,15 @@ h3 {
   z-index: 2;
   width: 100%;
   height: 100%;
-  padding: 2vh 2vw;
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   animation: tvSceneFadeIn 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards, tvGentleBreathe 16s ease-in-out infinite alternate;
+}
+
+.jukebox-art-wrap.full-bleed {
+  animation: tvSceneFadeInFull 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards, tvFullBleedBreathe 18s ease-in-out infinite alternate;
 }
 
 .jukebox-art-wrap svg {
@@ -1242,12 +1243,32 @@ h3 {
   }
 }
 
+@keyframes tvSceneFadeInFull {
+  from {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.005);
+  }
+}
+
 @keyframes tvGentleBreathe {
   from {
     transform: scale(0.992);
   }
   to {
-    transform: scale(1.014);
+    transform: scale(1.012);
+  }
+}
+
+@keyframes tvFullBleedBreathe {
+  from {
+    transform: scale(1.005);
+  }
+  to {
+    transform: scale(1.028);
   }
 }
 
