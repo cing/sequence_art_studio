@@ -43,8 +43,9 @@ import {
   JUKEBOX_SCENES,
   applyJukeboxScene,
   generateRemixScene,
-  pickNextIndex,
-  pickNextMood,
+  orderTracksByTempoWave,
+  pickNextMoodInWave,
+  pickNextTrackByTempo,
   useSonification,
   type MoodCycleSetting,
 } from './sonification';
@@ -112,7 +113,10 @@ function App() {
   const [discoveringProteins, setDiscoveringProteins] = useState(false);
   const [styleIntervalSec, setStyleIntervalSec] = useState(18);
   const [jukeboxPlaylist, setJukeboxPlaylist] = useState<SequenceRecord[]>(() =>
-    SHOWCASE_SPECIMENS.map(specimenToSequenceRecord),
+    orderTracksByTempoWave(
+      SHOWCASE_SPECIMENS.map(specimenToSequenceRecord),
+      SHOWCASE_SPECIMENS[0].accession,
+    ),
   );
   const [jukeboxTrackIdx, setJukeboxTrackIdx] = useState(0);
   const [jukeboxSceneIdx, setJukeboxSceneIdx] = useState(0);
@@ -138,6 +142,9 @@ function App() {
   const styleTickCountRef = useRef(0);
   const shuffleStepRef = useRef(0);
   const moodStepRef = useRef(0);
+  const moodDirectionRef = useRef<1 | -1>(1);
+  const trackTempoDirRef = useRef<1 | -1>(1);
+  const recentTrackIndicesRef = useRef<number[]>([]);
   const moodRef = useRef<SonificationMood>(mood);
   moodRef.current = mood;
   const moodCycleRef = useRef<MoodCycleSetting>(moodCycle);
@@ -554,6 +561,7 @@ function App() {
     const currentIdx = foundIdx >= 0 ? foundIdx : 0;
     jukeboxTrackIdxRef.current = currentIdx;
     setJukeboxTrackIdx(currentIdx);
+    recentTrackIndicesRef.current = [];
     pendingAutoAdvanceRef.current = false;
     pendingMoodAdvanceRef.current = false;
     pendingTrackSwitchRef.current = null;
@@ -610,7 +618,12 @@ function App() {
         setJukeboxPlaylist((prev) => {
           const seen = new Set(prev.map((item) => item.accession?.toUpperCase()).filter(Boolean));
           const fresh = incoming.filter((item) => !item.accession || !seen.has(item.accession.toUpperCase()));
-          return fresh.length > 0 ? [...prev, ...fresh] : prev;
+          if (fresh.length === 0) return prev;
+          const curIdx = Math.max(0, Math.min(prev.length - 1, jukeboxTrackIdxRef.current));
+          const anchorAcc = prev[curIdx]?.accession;
+          const prefix = prev.slice(0, curIdx);
+          const smoothedTail = orderTracksByTempoWave([...prev.slice(curIdx), ...fresh], anchorAcc);
+          return [...prefix, ...smoothedTail];
         });
       }
     } catch {
@@ -631,7 +644,12 @@ function App() {
         setJukeboxPlaylist((prev) => {
           const seen = new Set(prev.map((item) => item.accession?.toUpperCase()).filter(Boolean));
           const fresh = expanded.filter((item) => !item.accession || !seen.has(item.accession.toUpperCase()));
-          return fresh.length > 0 ? [...prev, ...fresh] : prev;
+          if (fresh.length === 0) return prev;
+          const curIdx = Math.max(0, Math.min(prev.length - 1, jukeboxTrackIdxRef.current));
+          const anchorAcc = prev[curIdx]?.accession;
+          const prefix = prev.slice(0, curIdx);
+          const smoothedTail = orderTracksByTempoWave([...prev.slice(curIdx), ...fresh], anchorAcc);
+          return [...prefix, ...smoothedTail];
         });
       })
       .catch(() => {
@@ -677,7 +695,13 @@ function App() {
 
   const advanceJukeboxMood = useCallback(() => {
     moodStepRef.current += 1;
-    const nextMood = pickNextMood(moodRef.current, jukeboxShuffle, moodStepRef.current);
+    const { mood: nextMood, direction: nextDir } = pickNextMoodInWave(
+      moodRef.current,
+      moodDirectionRef.current,
+      jukeboxShuffle,
+      moodStepRef.current,
+    );
+    moodDirectionRef.current = nextDir;
     moodRef.current = nextMood;
     setMood(nextMood);
   }, [jukeboxShuffle]);
@@ -692,10 +716,23 @@ function App() {
       pendingAutoAdvanceRef.current = false;
       pendingTrackSwitchRef.current = null;
 
-      const nextIdx =
-        direction === 1
-          ? pickNextIndex(jukeboxTrackIdxRef.current, list.length, jukeboxShuffle, shuffleStepRef.current)
-          : (jukeboxTrackIdxRef.current - 1 + list.length) % list.length;
+      let nextIdx: number;
+      if (direction === 1) {
+        const picked = pickNextTrackByTempo(
+          list,
+          jukeboxTrackIdxRef.current,
+          jukeboxShuffle,
+          shuffleStepRef.current,
+          trackTempoDirRef.current,
+          recentTrackIndicesRef.current,
+        );
+        nextIdx = picked.index;
+        trackTempoDirRef.current = picked.direction;
+      } else {
+        nextIdx = (jukeboxTrackIdxRef.current - 1 + list.length) % list.length;
+      }
+
+      recentTrackIndicesRef.current = [...recentTrackIndicesRef.current.slice(-17), jukeboxTrackIdxRef.current];
 
       const loaded = loadPlaylistTrack(nextIdx);
       if (!loaded) return;

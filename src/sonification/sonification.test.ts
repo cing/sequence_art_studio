@@ -2,20 +2,27 @@ import { describe, expect, it } from 'vitest';
 import { AMINO_ACIDS_20 } from '../lib/aa-map';
 import { createDefaultArtSettings } from '../lib/defaults';
 import { HUMAN_PROTEOME_CATALOG, proteomeEntryToRecord } from '../lib/human-proteome-catalog';
+import { SHOWCASE_SPECIMENS, specimenToSequenceRecord } from '../lib/showcase-sequences';
 import { validateSequenceForType } from '../lib/sequence-type';
 import {
   JUKEBOX_SCENES,
+  MOOD_TEMPO_LADDER,
   applyJukeboxScene,
   buildDrumPattern,
   computeBridgeMix,
+  computeBridgeSteps,
   deriveSequencePalette,
   euclideanRhythm,
   generateRemixScene,
   getEffectiveMoodBpm,
   getScaleChordFrequencies,
+  getTrackBaseBpm,
   interpolateBpmStep,
+  orderTracksByTempoWave,
   pickNextIndex,
   pickNextMood,
+  pickNextMoodInWave,
+  pickNextTrackByTempo,
   shouldPlayMelodyStep,
 } from './index';
 import { codonToMidi, getFrequency, quantizeToScale } from './pitchMap';
@@ -119,19 +126,84 @@ describe('sonification & jukebox engine', () => {
     expect(countStrikes('pulse')).toBe(10);
   });
 
-  it('cycles all 8 music moods sequentially and avoids immediate repeats when shuffled', () => {
-    expect(pickNextMood('downtempo', false, 1)).toBe('lofi_jazz');
-    expect(pickNextMood('lofi_jazz', false, 2)).toBe('ambient');
-    expect(pickNextMood('ambient', false, 3)).toBe('synthwave');
-    expect(pickNextMood('synthwave', false, 4)).toBe('marimba_polyrhythm');
-    expect(pickNextMood('marimba_polyrhythm', false, 5)).toBe('crystalline_harp');
-    expect(pickNextMood('crystalline_harp', false, 6)).toBe('pulse');
-    expect(pickNextMood('pulse', false, 7)).toBe('minimal');
-    expect(pickNextMood('minimal', false, 8)).toBe('downtempo');
-
-    for (let step = 0; step < 12; step += 1) {
-      expect(pickNextMood('downtempo', true, step)).not.toBe('downtempo');
+  it('ramps moods smoothly up and down the tempo ladder without large BPM cliffs (sequential & shuffle)', () => {
+    // Tempo ladder is strictly non-decreasing from ambient -> pulse
+    for (let i = 1; i < MOOD_TEMPO_LADDER.length; i += 1) {
+      const prevBpm = getEffectiveMoodBpm(100, MOOD_TEMPO_LADDER[i - 1]);
+      const nextBpm = getEffectiveMoodBpm(100, MOOD_TEMPO_LADDER[i]);
+      expect(nextBpm).toBeGreaterThan(prevBpm);
+      expect(nextBpm - prevBpm).toBeLessThanOrEqual(8.5);
     }
+
+    // Sequential energy wave ramps up to pulse, then smoothly back down to ambient, visiting all 8 moods
+    let cur = MOOD_TEMPO_LADDER[4]; // downtempo
+    let dir: 1 | -1 = 1;
+    const visited = new Set([cur]);
+    for (let step = 1; step <= 20; step += 1) {
+      const res = pickNextMoodInWave(cur, dir, false, step);
+      const delta = Math.abs(getEffectiveMoodBpm(100, res.mood) - getEffectiveMoodBpm(100, cur));
+      expect(delta).toBeLessThanOrEqual(8.5);
+      expect(res.mood).not.toBe(cur);
+      visited.add(res.mood);
+      cur = res.mood;
+      dir = res.direction;
+    }
+    expect(visited.size).toBe(8);
+
+    // Tempo-aware shuffle also avoids abrupt mood tempo jumps
+    cur = 'downtempo';
+    dir = 1;
+    for (let step = 1; step <= 20; step += 1) {
+      const res = pickNextMoodInWave(cur, dir, true, step);
+      const delta = Math.abs(getEffectiveMoodBpm(100, res.mood) - getEffectiveMoodBpm(100, cur));
+      expect(delta).toBeLessThanOrEqual(14.5);
+      expect(res.mood).not.toBe(cur);
+      cur = res.mood;
+      dir = res.direction;
+    }
+
+    expect(pickNextMood('downtempo', false, 1)).toBe('marimba_polyrhythm');
+  });
+
+  it('orders playlists into a smooth rising/falling BPM wave and keeps shuffle transitions tempo-matched', () => {
+    const combined = [
+      ...SHOWCASE_SPECIMENS.map(specimenToSequenceRecord),
+      ...HUMAN_PROTEOME_CATALOG.map(proteomeEntryToRecord),
+    ];
+    const waved = orderTracksByTempoWave(combined, SHOWCASE_SPECIMENS[0].accession);
+    expect(waved.length).toBe(combined.length);
+    expect(waved[0].accession).toBe(SHOWCASE_SPECIMENS[0].accession);
+
+    // Every consecutive pair in the cyclic wave (including wrap-around!) stays gentle (<= 8 BPM even across outliers, <= 2 BPM for >= 95% of transitions)
+    const deltas: number[] = [];
+    for (let i = 0; i < waved.length; i += 1) {
+      const a = getTrackBaseBpm(waved[i]);
+      const b = getTrackBaseBpm(waved[(i + 1) % waved.length]);
+      const delta = Math.abs(b - a);
+      expect(delta).toBeLessThanOrEqual(8);
+      deltas.push(delta);
+    }
+    const gentleCount = deltas.filter((d) => d <= 2).length;
+    expect(gentleCount / deltas.length).toBeGreaterThanOrEqual(0.95);
+
+    // Shuffle track picking stays within a gentle <= 6 BPM window while visiting varied tracks
+    let idx = 0;
+    let dir: 1 | -1 = 1;
+    const recent: number[] = [];
+    const seen = new Set<number>([0]);
+    for (let step = 1; step <= 30; step += 1) {
+      const prevBpm = getTrackBaseBpm(waved[idx]);
+      const picked = pickNextTrackByTempo(waved, idx, true, step, dir, recent);
+      const nextBpm = getTrackBaseBpm(waved[picked.index]);
+      expect(Math.abs(nextBpm - prevBpm)).toBeLessThanOrEqual(6);
+      expect(picked.index).not.toBe(idx);
+      recent.push(idx);
+      if (recent.length > 18) recent.shift();
+      seen.add(picked.index);
+      idx = picked.index;
+      dir = picked.direction;
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(15);
   });
 
   it('ships a large verified precomputed human proteome catalog with valid protein sequences', () => {
@@ -182,6 +254,11 @@ describe('sonification & jukebox engine', () => {
       bpm = next;
     }
     expect(bpm).toBeGreaterThan(startBpm + (targetBpm - startBpm) * 0.85);
+
+    // Slew-rate limit caps per-step BPM delta and large manual jumps extend to a 2-bar (32-step) bridge
+    expect(computeBridgeSteps(96, 102)).toBe(16);
+    expect(computeBridgeSteps(72, 108)).toBe(32);
+    expect(interpolateBpmStep(72, 108, 0.25, 1.15)).toBeCloseTo(73.15, 2);
 
     const earlyBridge = computeBridgeMix(14, 16);
     const lateBridge = computeBridgeMix(3, 16);

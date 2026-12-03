@@ -1,6 +1,7 @@
 import type {
   ArtMode,
   ArtSettings,
+  SequenceRecord,
   SequenceType,
   ShaderMode,
   SonificationMood,
@@ -11,6 +12,7 @@ import type {
 import { PROTEIN_STYLE_SCHEMES, buildProteinStyleMapFromScheme } from '../lib/aa-map';
 import { DNA_STYLE_SCHEMES, buildDnaStyleMapFromScheme } from '../lib/dna-map';
 import { getModeLabel } from '../lib/defaults';
+import { deriveSequencePalette } from './sequencePalette';
 
 export interface JukeboxScene {
   id: string;
@@ -364,25 +366,220 @@ export function generateRemixScene(
 
 export type MoodCycleSetting = 'off' | 'per_track' | '60' | '120' | '180';
 
+/**
+ * All 8 musical styles strictly ordered from slowest/most atmospheric (0.72x)
+ * to highest energy/fastest (1.10x), so stepping along the ladder never causes a tempo cliff.
+ */
+export const MOOD_TEMPO_LADDER: SonificationMood[] = [
+  'ambient',
+  'crystalline_harp',
+  'lofi_jazz',
+  'minimal',
+  'downtempo',
+  'marimba_polyrhythm',
+  'synthwave',
+  'pulse',
+];
+
+/**
+ * Continuous DJ energy wave (ping-pong up to peak energy, then gently back down)
+ * so cycling through moods forever ramps smoothly with <= ~8% BPM delta per transition.
+ */
 export const MOOD_CYCLE_ORDER: SonificationMood[] = [
   'downtempo',
-  'lofi_jazz',
-  'ambient',
+  'marimba_polyrhythm',
+  'synthwave',
+  'pulse',
   'synthwave',
   'marimba_polyrhythm',
+  'downtempo',
+  'minimal',
+  'lofi_jazz',
   'crystalline_harp',
-  'pulse',
+  'ambient',
+  'crystalline_harp',
+  'lofi_jazz',
   'minimal',
 ];
 
+export interface MoodStepResult {
+  mood: SonificationMood;
+  direction: 1 | -1;
+}
+
+/**
+ * Advances to the next musical mood smoothly along the tempo ladder (ramping up to peak energy,
+ * then back down to chill) with no large tempo jumps — even when shuffle is enabled.
+ */
+export function pickNextMoodInWave(
+  current: SonificationMood,
+  direction: 1 | -1,
+  shuffle: boolean,
+  seedStep: number,
+): MoodStepResult {
+  const ladderLen = MOOD_TEMPO_LADDER.length;
+  const idx = Math.max(0, MOOD_TEMPO_LADDER.indexOf(current));
+
+  let dir: 1 | -1 = direction;
+  if (idx >= ladderLen - 1) dir = -1;
+  else if (idx <= 0) dir = 1;
+
+  // In shuffle mode, occasionally take a 2-slot step (still gentle) or reverse gently mid-wave
+  let stepSize = 1;
+  if (shuffle) {
+    const hash = Math.abs((seedStep * 2654435761) | 0) % 10;
+    if (hash >= 7 && idx + dir * 2 >= 0 && idx + dir * 2 < ladderLen) {
+      stepSize = 2;
+    } else if (hash === 0 && idx > 1 && idx < ladderLen - 2) {
+      dir = (dir * -1) as 1 | -1;
+    }
+  }
+
+  const nextIdx = Math.max(0, Math.min(ladderLen - 1, idx + dir * stepSize));
+  let nextDir: 1 | -1 = dir;
+  if (nextIdx >= ladderLen - 1) nextDir = -1;
+  else if (nextIdx <= 0) nextDir = 1;
+
+  return {
+    mood: MOOD_TEMPO_LADDER[nextIdx],
+    direction: nextDir,
+  };
+}
+
+/**
+ * Convenience wrapper keeping backward compatibility: picks the next tempo-adjacent mood.
+ */
 export function pickNextMood(
   current: SonificationMood,
   shuffle: boolean,
   seedStep: number,
+  direction: 1 | -1 = 1,
 ): SonificationMood {
-  const idx = Math.max(0, MOOD_CYCLE_ORDER.indexOf(current));
-  const nextIdx = pickNextIndex(idx, MOOD_CYCLE_ORDER.length, shuffle, seedStep);
-  return MOOD_CYCLE_ORDER[nextIdx];
+  return pickNextMoodInWave(current, direction, shuffle, seedStep).mood;
+}
+
+export function getTrackBaseBpm(record: SequenceRecord): number {
+  return deriveSequencePalette(record.sequence, record.sequenceType).bpm;
+}
+
+/**
+ * Arranges a playlist into a smooth rising-and-falling DJ tempo wave (low -> high -> low),
+ * optionally pinning a specific track (e.g. currently playing) at index 0 so transitions start seamlessly.
+ */
+export function orderTracksByTempoWave(
+  records: SequenceRecord[],
+  anchorAccession?: string | null,
+): SequenceRecord[] {
+  if (records.length <= 2) return [...records];
+
+  const withBpm = records.map((rec, originalIdx) => ({
+    rec,
+    bpm: getTrackBaseBpm(rec),
+    originalIdx,
+  }));
+
+  withBpm.sort((a, b) => a.bpm - b.bpm || a.originalIdx - b.originalIdx);
+
+  // Interleave ascending half (even indices) and descending half (odd indices) to form a smooth bell wave
+  const ascending: SequenceRecord[] = [];
+  const descending: SequenceRecord[] = [];
+  for (let i = 0; i < withBpm.length; i += 1) {
+    if (i % 2 === 0) ascending.push(withBpm[i].rec);
+    else descending.push(withBpm[i].rec);
+  }
+  descending.reverse();
+  const wave = [...ascending, ...descending];
+
+  if (!anchorAccession) return wave;
+  const anchorUpper = anchorAccession.trim().toUpperCase();
+  const anchorIdx = wave.findIndex((r) => r.accession?.trim().toUpperCase() === anchorUpper);
+  if (anchorIdx <= 0) return wave;
+
+  // Rotate the cyclic wave so it starts right at the anchor track while preserving smooth neighbors all around
+  return [...wave.slice(anchorIdx), ...wave.slice(0, anchorIdx)];
+}
+
+/**
+ * Picks the next track index with smooth tempo continuity:
+ * - Sequential mode: walks the tempo-wave playlist step-by-step (adjacent BPMs).
+ * - Shuffle mode: chooses from unplayed/non-recent tracks within a tight BPM neighborhood
+ *   biased along the current ramp direction so shuffle stays varied without jarring tempo jumps.
+ */
+export function pickNextTrackByTempo(
+  playlist: SequenceRecord[],
+  currentIndex: number,
+  shuffle: boolean,
+  seedStep: number,
+  direction: 1 | -1 = 1,
+  recentIndices: readonly number[] = [],
+): { index: number; direction: 1 | -1 } {
+  const total = playlist.length;
+  if (total <= 1) return { index: 0, direction };
+
+  if (!shuffle) {
+    const nextIdx = (currentIndex + 1) % total;
+    const curBpm = getTrackBaseBpm(playlist[currentIndex]);
+    const nextBpm = getTrackBaseBpm(playlist[nextIdx]);
+    const nextDir: 1 | -1 = nextBpm > curBpm ? 1 : nextBpm < curBpm ? -1 : direction;
+    return { index: nextIdx, direction: nextDir };
+  }
+
+  const currentBpm = getTrackBaseBpm(playlist[currentIndex]);
+  const recentSet = new Set<number>(recentIndices);
+  recentSet.add(currentIndex);
+
+  const candidates: Array<{ idx: number; bpm: number; delta: number }> = [];
+  for (let i = 0; i < total; i += 1) {
+    if (recentSet.has(i)) continue;
+    const bpm = getTrackBaseBpm(playlist[i]);
+    candidates.push({ idx: i, bpm, delta: bpm - currentBpm });
+  }
+
+  // If every track was recently played, allow anything except the current track
+  if (candidates.length === 0) {
+    for (let i = 0; i < total; i += 1) {
+      if (i === currentIndex) continue;
+      const bpm = getTrackBaseBpm(playlist[i]);
+      candidates.push({ idx: i, bpm, delta: bpm - currentBpm });
+    }
+  }
+
+  let dir: 1 | -1 = direction;
+  const maxBpm = Math.max(...candidates.map((c) => c.bpm));
+  const minBpm = Math.min(...candidates.map((c) => c.bpm));
+  if (dir === 1 && currentBpm >= maxBpm - 1) dir = -1;
+  else if (dir === -1 && currentBpm <= minBpm + 1) dir = 1;
+
+  // Look for tracks in the preferred ramp direction within a gentle +0..+6 BPM (or -6..0 BPM) window
+  let pool = candidates.filter((c) => {
+    const directed = c.delta * dir;
+    return directed >= -1 && directed <= 6;
+  });
+
+  // If none in current direction within 6 BPM, gently reverse wave or widen slightly to <= 6 BPM either way
+  if (pool.length === 0) {
+    const reversedPool = candidates.filter((c) => {
+      const directed = c.delta * -dir;
+      return directed >= -1 && directed <= 6;
+    });
+    if (reversedPool.length > 0) {
+      dir = (dir * -1) as 1 | -1;
+      pool = reversedPool;
+    }
+  }
+
+  if (pool.length === 0) {
+    // Fallback: pick among the 4 closest-BPM candidates overall
+    candidates.sort((a, b) => Math.abs(a.delta) - Math.abs(b.delta));
+    pool = candidates.slice(0, Math.min(4, candidates.length));
+  }
+
+  const pick = pool[Math.abs((seedStep * 7 + 3) | 0) % pool.length];
+  let nextDir: 1 | -1 = dir;
+  if (pick.bpm >= maxBpm - 1) nextDir = -1;
+  else if (pick.bpm <= minBpm + 1) nextDir = 1;
+
+  return { index: pick.idx, direction: nextDir };
 }
 
 export function pickNextIndex(currentIndex: number, total: number, shuffle: boolean, seedStep: number): number {

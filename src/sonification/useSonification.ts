@@ -13,6 +13,7 @@ import { buildDrumPattern, type DrumPattern, type DrumVoice } from './drumPatter
 const LOOKAHEAD = 0.16;
 const TRAIL_LENGTH = 4;
 const BRIDGE_STEPS = 16;
+const LONG_BRIDGE_STEPS = 32;
 
 interface ScheduledVisual {
   entry: PlaybackEntry | null;
@@ -59,12 +60,31 @@ export function getEffectiveMoodBpm(baseBpm: number, mood: SonificationMood): nu
 }
 
 /**
- * Smooth DJ pitch-fader tempo interpolation per 16th-note step.
+ * Chooses a 1-bar (16-step) bridge for gentle tempo moves and extends to a 2-bar (32-step)
+ * pitch-riding breakdown whenever a manual switch spans > 14 BPM.
  */
-export function interpolateBpmStep(currentBpm: number, targetBpm: number, alpha = 0.16): number {
+export function computeBridgeSteps(currentBpm: number | null, targetBpm: number): number {
+  if (currentBpm === null) return BRIDGE_STEPS;
+  return Math.abs(targetBpm - currentBpm) > 14 ? LONG_BRIDGE_STEPS : BRIDGE_STEPS;
+}
+
+/**
+ * Smooth DJ pitch-fader tempo interpolation per 16th-note step with optional slew-rate cap
+ * so the tempo ramps gradually without audible lurches.
+ */
+export function interpolateBpmStep(
+  currentBpm: number,
+  targetBpm: number,
+  alpha = 0.16,
+  maxStepDelta?: number,
+): number {
   const diff = targetBpm - currentBpm;
   if (Math.abs(diff) < 0.25) return targetBpm;
-  return currentBpm + diff * alpha;
+  let step = diff * alpha;
+  if (typeof maxStepDelta === 'number' && maxStepDelta > 0) {
+    step = Math.max(-maxStepDelta, Math.min(maxStepDelta, step));
+  }
+  return currentBpm + step;
 }
 
 /**
@@ -192,6 +212,7 @@ export function useSonification(
   // Smooth DJ tempo & interlude bridge state
   const currentBpmRef = useRef<number | null>(null);
   const bridgeStepsRemainingRef = useRef(0);
+  const bridgeTotalStepsRef = useRef(BRIDGE_STEPS);
   const bridgeNeedsAudioTriggerRef = useRef(false);
   const bridgeFromMoodRef = useRef<SonificationMood>(mood);
 
@@ -224,13 +245,17 @@ export function useSonification(
   const onBarDownbeatRef = useRef(onBarDownbeat);
   onBarDownbeatRef.current = onBarDownbeat;
 
-  // Trigger a smooth 1-bar DJ interlude bridge when music mood changes during playback
+  // Trigger a smooth 1- or 2-bar DJ interlude bridge when music mood changes during playback
   const prevMoodRef = useRef<SonificationMood>(mood);
   useEffect(() => {
     if (prevMoodRef.current !== mood) {
       if (isPlaying) {
+        const nextBaseBpm = paletteRef.current?.bpm ?? 100;
+        const nextTargetBpm = getEffectiveMoodBpm(nextBaseBpm, mood);
+        const steps = computeBridgeSteps(currentBpmRef.current, nextTargetBpm);
         bridgeFromMoodRef.current = prevMoodRef.current;
-        bridgeStepsRemainingRef.current = BRIDGE_STEPS;
+        bridgeTotalStepsRef.current = steps;
+        bridgeStepsRemainingRef.current = steps;
         bridgeNeedsAudioTriggerRef.current = true;
       }
       prevMoodRef.current = mood;
@@ -244,8 +269,12 @@ export function useSonification(
     if (prevSequenceRef.current && prevSequenceRef.current !== sequence) {
       if (isPlaying) {
         engineRef.current?.crossfadeTrack(0.32);
+        const nextBaseBpm = palette?.bpm ?? paletteRef.current?.bpm ?? 100;
+        const nextTargetBpm = getEffectiveMoodBpm(nextBaseBpm, moodRef.current);
+        const steps = computeBridgeSteps(currentBpmRef.current, nextTargetBpm);
         bridgeFromMoodRef.current = moodRef.current;
-        bridgeStepsRemainingRef.current = BRIDGE_STEPS;
+        bridgeTotalStepsRef.current = steps;
+        bridgeStepsRemainingRef.current = steps;
         bridgeNeedsAudioTriggerRef.current = true;
       }
       audioIndexRef.current = 0;
@@ -259,7 +288,7 @@ export function useSonification(
       setActiveDrumHits([]);
     }
     prevSequenceRef.current = sequence;
-  }, [sequence, isPlaying]);
+  }, [sequence, isPlaying, palette]);
 
   // Immediately remap active highlight & queued visuals when visual style changes on the same sequence
   const prevMapRef = useRef<PlaybackEntry[] | null>(playbackMap);
@@ -362,9 +391,15 @@ export function useSonification(
       while (nextNoteTimeRef.current < now + LOOKAHEAD) {
         const stepNum = drumStepRef.current % 16;
 
-        // Smooth DJ pitch-fader tempo glide toward target style/protein BPM
+        // Smooth DJ pitch-fader tempo glide with slew-rate limit (<= 1.1 BPM per 16th step)
         const prevBpm = currentBpmRef.current;
-        const smoothBpm = interpolateBpmStep(prevBpm, targetBpm, bridgeStepsRemainingRef.current > 0 ? 0.14 : 0.22);
+        const inBridgeNow = bridgeStepsRemainingRef.current > 0;
+        const smoothBpm = interpolateBpmStep(
+          prevBpm,
+          targetBpm,
+          inBridgeNow ? 0.12 : 0.16,
+          inBridgeNow ? 1.15 : 0.9,
+        );
         currentBpmRef.current = smoothBpm;
         if (Math.abs(smoothBpm - prevBpm) > 0.15) {
           engine.setTempo(smoothBpm);
@@ -373,7 +408,7 @@ export function useSonification(
         const sixteenthSec = 60 / smoothBpm / 4;
 
         // Evaluate DJ interlude bridge state (if transitioning between moods or proteins)
-        const bridge = computeBridgeMix(bridgeStepsRemainingRef.current, BRIDGE_STEPS);
+        const bridge = computeBridgeMix(bridgeStepsRemainingRef.current, bridgeTotalStepsRef.current);
         if (bridge.inBridge && bridgeNeedsAudioTriggerRef.current) {
           bridgeNeedsAudioTriggerRef.current = false;
           const avgBpm = (smoothBpm + targetBpm) * 0.5;
