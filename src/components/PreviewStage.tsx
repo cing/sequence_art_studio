@@ -21,6 +21,7 @@ interface PreviewStageProps {
   artSettings: ArtSettings;
   layout: LayoutResult;
   renderResult: RenderOutput | null;
+  structureStatus?: 'idle' | 'loading' | 'loaded' | 'unavailable';
   legendLayout: LegendLayout | null;
   legendEntries: LegendEntry[];
   wangTerrainStates: string[];
@@ -62,6 +63,7 @@ export function PreviewStage({
   artSettings,
   layout,
   renderResult,
+  structureStatus,
   legendLayout,
   legendEntries,
   wangTerrainStates,
@@ -174,6 +176,11 @@ export function PreviewStage({
         <span className="stage-mode-tag">
           {getModeLabel(artSettings.mode)}
           {renderResult ? ` · ${renderResult.summary.plotted} plotted` : ''}
+          {artSettings.mode === 'chord_projection' && structureStatus === 'loading'
+            ? ' · Fetching AlphaFold 3D…'
+            : renderResult?.summary.contactBadge
+              ? ` · ${renderResult.summary.contactBadge}`
+              : ''}
         </span>
         {renderResult?.summary.warning ? (
           <span className="stage-warning">{renderResult.summary.warning}</span>

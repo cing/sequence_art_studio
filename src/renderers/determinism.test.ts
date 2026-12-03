@@ -347,7 +347,43 @@ describe('renderer determinism', () => {
     expect(arcA).toEqual(arcB);
     expect(arcA.chords.some((c) => c.kind === 'disulfide')).toBe(true);
     expect(arcA.chords.some((c) => c.kind === 'salt_bridge')).toBe(true);
+    expect(arcA.contactSourceUsed).toBe('heuristic');
     expect(helical.nodes.length).toBe(cysRich.length);
+  });
+
+  it('chord projection uses real 3D spatial contacts when a ProteinStructure3D is supplied', () => {
+    const seq = 'CKGAVLSTDCFW';
+    const structure3d = {
+      source: 'alphafold' as const,
+      modelId: 'AF-MINI-F1',
+      sequence: seq,
+      residues: seq.split('').map((aa, idx) => ({
+        resSeq: idx + 1,
+        aa,
+        x: idx === 0 ? 0 : idx === 9 ? 0 : idx * 10,
+        y: idx === 0 ? 0 : idx === 9 ? 3.5 : 0,
+        z: 0,
+        sg: aa === 'C' ? ([0, idx === 0 ? 0 : 2.0, 1] as [number, number, number]) : undefined,
+        plddt: 95,
+      })),
+    };
+
+    const spatialModel = buildChordProjectionModel(
+      seq,
+      rect,
+      {
+        ...settings,
+        mode: 'chord_projection',
+        chord: { showContacts: true, ringStyle: 'arc', arcOpacity: 0.6, contactSource: 'spatial_3d', distanceCutoff: 8, minSeqSep: 6 },
+      },
+      'protein',
+      structure3d,
+    );
+    expect(spatialModel.contactSourceUsed).toBe('spatial_3d');
+    expect(spatialModel.structureModelId).toBe('AF-MINI-F1');
+    expect(spatialModel.chords.length).toBe(1);
+    expect(spatialModel.chords[0]).toMatchObject({ from: 0, to: 9, kind: 'disulfide' });
+    expect(spatialModel.chords[0].distanceAngstrom).toBeCloseTo(3.5, 1);
   });
 
   it('renderArt returns synchronized playbackEntries matching plotted count across all 10 modes', () => {

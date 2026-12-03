@@ -14,6 +14,7 @@ import type {
   TruchetTileType,
 } from '../types';
 import { GLYPH_SHAPES, PROTEIN_STYLE_SCHEMES } from '../lib/aa-map';
+import type { ProteinStructure3D } from '../lib/alphafold';
 import { DNA_STYLE_SCHEMES } from '../lib/dna-map';
 import { FONT_FAMILY_OPTIONS } from '../lib/font-family';
 import { PRINT_PRESETS } from '../lib/layout';
@@ -66,6 +67,10 @@ interface StudioSidebarProps {
   onUpdateSymbolStyle: (symbol: string, patch: Partial<ResidueStyle>) => void;
   activeSymbols: string[];
   wangPaletteEntries: Array<{ id: string; label: string; color: string; driverSymbol: string | null }>;
+  structure3d: ProteinStructure3D | null;
+  structureStatus: 'idle' | 'loading' | 'loaded' | 'unavailable';
+  onUploadPdbFile: (event: ChangeEvent<HTMLInputElement>) => void;
+  onClearUploadedPdb: () => void;
   exportSettings: ExportSettings;
   onChangeExportSettings: (updater: (current: ExportSettings) => ExportSettings) => void;
   exporting: boolean;
@@ -108,6 +113,10 @@ export function StudioSidebar({
   onUpdateSymbolStyle,
   activeSymbols,
   wangPaletteEntries,
+  structure3d,
+  structureStatus,
+  onUploadPdbFile,
+  onClearUploadedPdb,
   exportSettings,
   onChangeExportSettings,
   exporting,
@@ -544,7 +553,7 @@ export function StudioSidebar({
 
             {artSettings.mode === 'chord_projection' ? (
               <div className="control-group">
-                <span className="group-label">Biochemical Projection</span>
+                <span className="group-label">3D Contact &amp; Helix Projection</span>
                 <label className="field">
                   <span>Projection Geometry</span>
                   <select
@@ -553,6 +562,7 @@ export function StudioSidebar({
                       onUpdateArtSettings((c) => ({
                         ...c,
                         chord: {
+                          ...c.chord,
                           ringStyle: e.target.value as 'arc' | 'helical',
                           showContacts: c.chord?.showContacts ?? true,
                           arcOpacity: c.chord?.arcOpacity ?? 0.48,
@@ -564,6 +574,126 @@ export function StudioSidebar({
                     <option value="helical">Helical Wheel Spiral Projection</option>
                   </select>
                 </label>
+
+                {activeSequenceType === 'protein' ? (
+                  <>
+                    <label className="field">
+                      <span>Contact Map Source</span>
+                      <select
+                        value={artSettings.chord?.contactSource ?? 'spatial_3d'}
+                        onChange={(e) =>
+                          onUpdateArtSettings((c) => ({
+                            ...c,
+                            chord: {
+                              ...c.chord,
+                              ringStyle: c.chord?.ringStyle ?? 'arc',
+                              showContacts: c.chord?.showContacts ?? true,
+                              arcOpacity: c.chord?.arcOpacity ?? 0.48,
+                              contactSource: e.target.value as 'spatial_3d' | 'heuristic',
+                            },
+                          }))
+                        }
+                      >
+                        <option value="spatial_3d">3D Spatial Contacts (AlphaFold / PDB)</option>
+                        <option value="heuristic">Sequence Heuristic (Disulfide / Salt / π)</option>
+                      </select>
+                    </label>
+
+                    {(artSettings.chord?.contactSource ?? 'spatial_3d') === 'spatial_3d' ? (
+                      <div className={`structure-pill ${structureStatus}`}>
+                        <div className="structure-pill-info">
+                          {structureStatus === 'loading' ? (
+                            <span>Fetching AlphaFold 3D structure…</span>
+                          ) : structure3d ? (
+                            <>
+                              <strong>
+                                {structure3d.source === 'uploaded_pdb' ? 'PDB 3D' : 'AlphaFold 3D'} · {structure3d.modelId}
+                              </strong>
+                              <small>
+                                {structure3d.residues.length} aa
+                                {structure3d.source === 'alphafold' && structure3d.globalPlddt
+                                  ? ` · pLDDT ${structure3d.globalPlddt.toFixed(1)}`
+                                  : ''}
+                              </small>
+                            </>
+                          ) : (
+                            <span>No AlphaFold model — using sequence heuristic</span>
+                          )}
+                        </div>
+                        <div className="structure-pill-actions">
+                          <label className="mini-upload-btn" title="Load a custom .pdb file for 3D contacts">
+                            <input type="file" accept=".pdb,.ent" onChange={onUploadPdbFile} />
+                            <span>.pdb</span>
+                          </label>
+                          {structure3d?.source === 'uploaded_pdb' ? (
+                            <button
+                              type="button"
+                              className="mini-clear-btn"
+                              onClick={onClearUploadedPdb}
+                              title="Revert to AlphaFold DB"
+                            >
+                              ×
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {(artSettings.chord?.contactSource ?? 'spatial_3d') === 'spatial_3d' ? (
+                      <>
+                        <label className="range-field">
+                          <span>
+                            Cβ–Cβ cutoff <em>{(artSettings.chord?.distanceCutoff ?? 8.0).toFixed(1)} Å</em>
+                          </span>
+                          <input
+                            type="range"
+                            min={5}
+                            max={12}
+                            step={0.5}
+                            value={artSettings.chord?.distanceCutoff ?? 8.0}
+                            onChange={(e) =>
+                              onUpdateArtSettings((c) => ({
+                                ...c,
+                                chord: {
+                                  ...c.chord,
+                                  ringStyle: c.chord?.ringStyle ?? 'arc',
+                                  showContacts: c.chord?.showContacts ?? true,
+                                  arcOpacity: c.chord?.arcOpacity ?? 0.48,
+                                  distanceCutoff: Number(e.target.value),
+                                },
+                              }))
+                            }
+                          />
+                        </label>
+                        <label className="range-field">
+                          <span>
+                            Min sequence span <em>|i−j| ≥ {artSettings.chord?.minSeqSep ?? 6}</em>
+                          </span>
+                          <input
+                            type="range"
+                            min={4}
+                            max={24}
+                            step={1}
+                            value={artSettings.chord?.minSeqSep ?? 6}
+                            onChange={(e) =>
+                              onUpdateArtSettings((c) => ({
+                                ...c,
+                                chord: {
+                                  ...c.chord,
+                                  ringStyle: c.chord?.ringStyle ?? 'arc',
+                                  showContacts: c.chord?.showContacts ?? true,
+                                  arcOpacity: c.chord?.arcOpacity ?? 0.48,
+                                  minSeqSep: Number(e.target.value),
+                                },
+                              }))
+                            }
+                          />
+                        </label>
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+
                 <label className="check-item">
                   <input
                     type="checkbox"
@@ -572,6 +702,7 @@ export function StudioSidebar({
                       onUpdateArtSettings((c) => ({
                         ...c,
                         chord: {
+                          ...c.chord,
                           ringStyle: c.chord?.ringStyle ?? 'arc',
                           showContacts: e.target.checked,
                           arcOpacity: c.chord?.arcOpacity ?? 0.48,
@@ -579,7 +710,7 @@ export function StudioSidebar({
                       }))
                     }
                   />
-                  <span>Draw interaction arcs (salt / disulfide / π)</span>
+                  <span>Draw contact chords</span>
                 </label>
                 <label className="range-field">
                   <span>
@@ -595,6 +726,7 @@ export function StudioSidebar({
                       onUpdateArtSettings((c) => ({
                         ...c,
                         chord: {
+                          ...c.chord,
                           ringStyle: c.chord?.ringStyle ?? 'arc',
                           showContacts: c.chord?.showContacts ?? true,
                           arcOpacity: Number(e.target.value),

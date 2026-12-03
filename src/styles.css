@@ -687,6 +687,84 @@ h3 {
   gap: 7px 10px;
 }
 
+.structure-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--rule);
+  background: var(--paper-tray);
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+
+.structure-pill.loaded {
+  border-color: rgba(42, 157, 143, 0.42);
+  background: rgba(42, 157, 143, 0.08);
+}
+
+.structure-pill.loading {
+  border-color: rgba(229, 160, 29, 0.4);
+  background: rgba(229, 160, 29, 0.08);
+}
+
+.structure-pill-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.structure-pill-info strong {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.structure-pill-info small {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--ink-subtle);
+}
+
+.structure-pill-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.mini-upload-btn,
+.mini-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-input);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+
+.mini-upload-btn input {
+  display: none;
+}
+
+.mini-upload-btn:hover,
+.mini-clear-btn:hover {
+  border-color: var(--cinnabar);
+  color: var(--cinnabar);
+}
+
 .check-item {
   display: flex;
   align-items: center;
@@ -914,7 +992,8 @@ h3 {
 .stage-music-tag {
   font-family: var(--font-mono);
   font-size: 0.7rem;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
   color: var(--ink-muted);
   background: var(--paper-tray);
   border: 1px solid var(--rule);

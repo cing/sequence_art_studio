@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { ArtSettings, Rect, SequenceType } from '../types';
+import type { ProteinStructure3D } from '../lib/alphafold';
 import type { PlaybackEntry } from '../sonification/playbackMap';
 import { buildCelticKnotModel, renderCelticKnot } from './celticKnot';
 import { buildChordProjectionModel, renderChordProjection } from './chordProjection';
@@ -16,6 +17,11 @@ export interface RenderSummary {
   plotted: number;
   total: number;
   warning?: string;
+  contactBadge?: string;
+}
+
+export interface RenderArtOptions {
+  structure3d?: ProteinStructure3D | null;
 }
 
 export interface RenderOutput {
@@ -62,6 +68,7 @@ export function renderArt(
   rect: Rect,
   settings: ArtSettings,
   uid: string,
+  options?: RenderArtOptions,
 ): RenderOutput {
   if (settings.mode === 'glyph_grid') {
     const model = buildGlyphGridModel(sequence, rect, settings, sequenceType);
@@ -225,13 +232,23 @@ export function renderArt(
   }
 
   if (settings.mode === 'chord_projection') {
-    const model = buildChordProjectionModel(sequence, rect, settings, sequenceType);
+    const model = buildChordProjectionModel(sequence, rect, settings, sequenceType, options?.structure3d);
+    const cutoff = settings.chord?.distanceCutoff ?? 8.0;
+    const contactBadge =
+      settings.chord?.showContacts === false
+        ? undefined
+        : model.contactSourceUsed === 'spatial_3d'
+          ? `3D ${options?.structure3d?.source === 'uploaded_pdb' ? 'PDB' : 'AlphaFold'} · ${model.chords.length} (≤${cutoff.toFixed(1)}Å)`
+          : sequenceType === 'dna'
+            ? `Base pairs · ${model.chords.length}`
+            : `Heuristic · ${model.chords.length}`;
     return {
       nodes: <>{renderChordProjection(model, settings)}</>,
       summary: {
         plotted: model.nodes.length,
         total: model.totalLength,
         warning: warningForStep(model.step),
+        contactBadge,
       },
       playbackEntries: model.nodes.map((n) => ({
         seqIndex: n.index,

@@ -8,6 +8,14 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { AMINO_ACIDS_20, PROTEIN_STYLE_SCHEMES, buildProteinStyleMapFromScheme } from './lib/aa-map';
+import {
+  alignStructureToSequence,
+  fetchAlphaFoldStructure,
+  getCachedAlphaFoldStructure,
+  isLikelyUniProtAccession,
+  parsePdbStructure,
+  type ProteinStructure3D,
+} from './lib/alphafold';
 import { extractDominantPalette } from './lib/color-utils';
 import {
   CUSTOM_DNA_SCHEME_ID,
@@ -82,6 +90,9 @@ function App() {
   const [status, setStatus] = useState<string | null>(null);
   const [loadingRemote, setLoadingRemote] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [alphaFoldStructure, setAlphaFoldStructure] = useState<ProteinStructure3D | null>(null);
+  const [uploadedStructure, setUploadedStructure] = useState<ProteinStructure3D | null>(null);
+  const [structureStatus, setStructureStatus] = useState<'idle' | 'loading' | 'loaded' | 'unavailable'>('idle');
 
   const [previewScale, setPreviewScale] = useState(1);
   const [previewPan, setPreviewPan] = useState({ x: 0, y: 0 });
@@ -263,6 +274,69 @@ function App() {
   }, []);
 
   const activeSequenceType: SequenceType = record?.sequenceType ?? 'protein';
+  const activeStructure3d: ProteinStructure3D | null =
+    activeSequenceType === 'protein' ? (uploadedStructure ?? alphaFoldStructure) : null;
+
+  // Clear custom uploaded PDB override whenever the user switches to a different sequence
+  const recordSeqIdentity = `${record?.accession ?? ''}::${record?.sequence ?? ''}`;
+  const prevRecordIdentityRef = useRef(recordSeqIdentity);
+  useEffect(() => {
+    if (prevRecordIdentityRef.current !== recordSeqIdentity) {
+      prevRecordIdentityRef.current = recordSeqIdentity;
+      setUploadedStructure((prev) => {
+        if (!prev || !record || record.sequenceType !== 'protein') return null;
+        const aligned = alignStructureToSequence(prev, record.sequence);
+        const mappedCount = aligned.filter(Boolean).length;
+        return mappedCount >= 6 ? prev : null;
+      });
+    }
+  }, [recordSeqIdentity, record]);
+
+  // Fetch AlphaFold DB 3D structure on the fly when Contact Chords or Jukebox TV is active
+  const wantSpatial3d =
+    record?.sequenceType === 'protein' &&
+    artSettings.chord?.contactSource !== 'heuristic' &&
+    (artSettings.mode === 'chord_projection' || jukeboxActive);
+
+  useEffect(() => {
+    if (uploadedStructure) {
+      setStructureStatus('loaded');
+      return;
+    }
+    const acc = record?.accession;
+    if (!record || record.sequenceType !== 'protein' || !isLikelyUniProtAccession(acc)) {
+      setAlphaFoldStructure(null);
+      setStructureStatus('unavailable');
+      return;
+    }
+
+    const cached = getCachedAlphaFoldStructure(acc);
+    if (cached !== undefined) {
+      setAlphaFoldStructure(cached);
+      setStructureStatus(cached ? 'loaded' : 'unavailable');
+      return;
+    }
+
+    if (!wantSpatial3d) {
+      setAlphaFoldStructure(null);
+      setStructureStatus('idle');
+      return;
+    }
+
+    let cancelled = false;
+    setAlphaFoldStructure(null);
+    setStructureStatus('loading');
+
+    void fetchAlphaFoldStructure(acc!).then((structure) => {
+      if (cancelled) return;
+      setAlphaFoldStructure(structure);
+      setStructureStatus(structure ? 'loaded' : 'unavailable');
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [record?.accession, record?.sequenceType, wantSpatial3d, uploadedStructure]);
 
   const layout = useMemo(
     () => buildLayout(exportSettings.presetId, artSettings.legend),
@@ -272,8 +346,10 @@ function App() {
   // Single unified synchronous model build for Studio or Jukebox TV (eliminates 1-frame stale playback coordinates)
   const renderResult = useMemo(() => {
     if (!record || jukeboxActive) return null;
-    return renderArt(record.sequence, record.sequenceType, layout.artRect, artSettings, uidRef.current);
-  }, [record, layout.artRect, artSettings, jukeboxActive]);
+    return renderArt(record.sequence, record.sequenceType, layout.artRect, artSettings, uidRef.current, {
+      structure3d: activeStructure3d,
+    });
+  }, [record, layout.artRect, artSettings, jukeboxActive, activeStructure3d]);
 
   const tvIsFullBleed = isFullBleedTvMode(artSettings);
   const tvArtRect = useMemo(
@@ -283,8 +359,10 @@ function App() {
 
   const tvRenderResult = useMemo(() => {
     if (!record || !jukeboxActive) return null;
-    return renderArt(record.sequence, record.sequenceType, tvArtRect, artSettings, `${uidRef.current}-tv`);
-  }, [record, tvArtRect, artSettings, jukeboxActive]);
+    return renderArt(record.sequence, record.sequenceType, tvArtRect, artSettings, `${uidRef.current}-tv`, {
+      structure3d: activeStructure3d,
+    });
+  }, [record, tvArtRect, artSettings, jukeboxActive, activeStructure3d]);
 
   const activePlaybackMap = jukeboxActive
     ? (tvRenderResult?.playbackEntries ?? null)
@@ -823,6 +901,61 @@ function App() {
     }
   }
 
+  async function handleUploadPdbFile(event: ChangeEvent<HTMLInputElement>): Promise<void> {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parsePdbStructure(text, {
+        source: 'uploaded_pdb',
+        modelId: file.name.replace(/\.pdb$/i, ''),
+      });
+      if (!parsed) {
+        setInputError('Could not parse 3D protein coordinates from that PDB file.');
+        return;
+      }
+
+      const alignedCount =
+        record && record.sequenceType === 'protein'
+          ? alignStructureToSequence(parsed, record.sequence).filter(Boolean).length
+          : 0;
+
+      if (!record || record.sequenceType !== 'protein' || alignedCount < 6) {
+        const nextRecord: SequenceRecord = {
+          sequence: parsed.sequence,
+          sequenceType: 'protein',
+          displayName: parsed.modelId,
+          source: 'fasta_file',
+        };
+        setActiveSpecimenId(null);
+        setRecord(nextRecord);
+        setMetadata(deriveMetadata(nextRecord));
+        resetPreviewView();
+      }
+
+      setUploadedStructure(parsed);
+      setStructureStatus('loaded');
+      setArtSettings((cur) => ({
+        ...cur,
+        mode: 'chord_projection',
+        chord: {
+          showContacts: true,
+          ringStyle: cur.chord?.ringStyle ?? 'arc',
+          arcOpacity: cur.chord?.arcOpacity ?? 0.52,
+          contactSource: 'spatial_3d',
+          distanceCutoff: cur.chord?.distanceCutoff ?? 8.0,
+          minSeqSep: cur.chord?.minSeqSep ?? 6,
+        },
+      }));
+      setInputError(null);
+      setStatus(`Loaded 3D structure from ${file.name} (${parsed.residues.length} residues).`);
+    } catch (error) {
+      setInputError(error instanceof Error ? error.message : 'Failed to read PDB file.');
+    } finally {
+      event.target.value = '';
+    }
+  }
+
   async function handleParseFastaText(): Promise<void> {
     try {
       await loadFasta(fastaText, 'fasta_text');
@@ -1148,6 +1281,10 @@ function App() {
           onUpdateSymbolStyle={updateSymbolStyle}
           activeSymbols={activeSymbols}
           wangPaletteEntries={wangPaletteEntries}
+          structure3d={activeStructure3d}
+          structureStatus={structureStatus}
+          onUploadPdbFile={handleUploadPdbFile}
+          onClearUploadedPdb={() => setUploadedStructure(null)}
           exportSettings={exportSettings}
           onChangeExportSettings={setExportSettings}
           exporting={exporting}
@@ -1163,6 +1300,7 @@ function App() {
           artSettings={artSettings}
           layout={layout}
           renderResult={renderResult}
+          structureStatus={structureStatus}
           legendLayout={legendLayout}
           legendEntries={legendEntries}
           wangTerrainStates={wangTerrainStates}

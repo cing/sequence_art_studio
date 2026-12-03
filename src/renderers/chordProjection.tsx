@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { ArtSettings, Rect, SequenceType } from '../types';
+import { computeSpatialContacts, type ProteinStructure3D } from '../lib/alphafold';
 import { contrastingTextColor, isDarkHex, mixHex } from '../lib/color-utils';
 import { resolveFontFamily } from '../lib/font-family';
 import { getStyleForSequenceSymbol } from '../lib/style-map';
@@ -23,9 +24,10 @@ export interface ChordNode {
 export interface BiochemicalChord {
   from: number;
   to: number;
-  kind: 'disulfide' | 'salt_bridge' | 'aromatic' | 'hydrophobic' | 'base_pair';
+  kind: 'disulfide' | 'salt_bridge' | 'aromatic' | 'hydrophobic' | 'spatial' | 'base_pair';
   color: string;
   weight: number;
+  distanceAngstrom?: number;
 }
 
 export interface ChordProjectionModel {
@@ -38,6 +40,9 @@ export interface ChordProjectionModel {
   chords: BiochemicalChord[];
   step: number;
   totalLength: number;
+  contactSourceUsed: 'spatial_3d' | 'heuristic';
+  structureModelId?: string;
+  rawSpatialContactCount?: number;
 }
 
 const POSITIVE = new Set(['K', 'R', 'H']);
@@ -157,13 +162,131 @@ function findBiochemicalChords(
   return chords.slice(0, maxChords);
 }
 
+function buildSpatialChords(
+  structure: ProteinStructure3D,
+  fullSequence: string,
+  nodes: ChordNode[],
+  step: number,
+  maxChords: number,
+  distanceCutoff: number,
+  minSeqSep: number,
+): { chords: BiochemicalChord[]; rawCount: number } {
+  const rawContacts = computeSpatialContacts(structure, fullSequence, {
+    distanceCutoff,
+    minSeqSep,
+  });
+  if (rawContacts.length === 0 || nodes.length < 2) {
+    return { chords: [], rawCount: 0 };
+  }
+
+  // Collapse raw residue contacts onto plotted ring nodes, keeping the tightest contact per node pair
+  interface Candidate {
+    fromNode: number;
+    toNode: number;
+    kind: BiochemicalChord['kind'];
+    distance: number;
+    seqSep: number;
+    confidence: number;
+  }
+
+  const byNodePair = new Map<string, Candidate>();
+  const lastNodeIdx = nodes.length - 1;
+  for (let idx = 0; idx < rawContacts.length; idx += 1) {
+    const c = rawContacts[idx];
+    const a = clamp(Math.round(c.from / step), 0, lastNodeIdx);
+    const b = clamp(Math.round(c.to / step), 0, lastNodeIdx);
+    if (a === b) continue;
+    const lo = a < b ? a : b;
+    const hi = a < b ? b : a;
+    if (hi - lo < 2) continue;
+
+    const key = `${lo}:${hi}`;
+    const prev = byNodePair.get(key);
+    const isBetter =
+      !prev ||
+      (c.kind === 'disulfide' && prev.kind !== 'disulfide') ||
+      (c.kind === prev.kind && c.distanceAngstrom < prev.distance) ||
+      (prev.kind !== 'disulfide' && c.distanceAngstrom < prev.distance);
+
+    if (isBetter) {
+      byNodePair.set(key, {
+        fromNode: lo,
+        toNode: hi,
+        kind: c.kind,
+        distance: c.distanceAngstrom,
+        seqSep: Math.abs(c.to - c.from),
+        confidence: c.confidence,
+      });
+    }
+  }
+
+  const candidates = Array.from(byNodePair.values());
+  const spanDenom = Math.max(1.5, distanceCutoff - 3.8);
+
+  const scoreCandidate = (cand: Candidate): number => {
+    if (cand.kind === 'disulfide') return 1000 - cand.distance;
+    const closeness = clamp(1 - (cand.distance - 3.8) / spanDenom, 0.12, 1);
+    const spanBonus = 0.65 + 0.55 * Math.min(1, Math.log2(1 + cand.seqSep / 6) / 4.5);
+    const kindBonus =
+      cand.kind === 'salt_bridge'
+        ? 1.18
+        : cand.kind === 'aromatic'
+          ? 1.12
+          : cand.kind === 'hydrophobic'
+            ? 1.0
+            : 0.92;
+    const confFactor = 0.65 + 0.35 * clamp(cand.confidence / 90, 0, 1);
+    return closeness * spanBonus * kindBonus * confFactor;
+  };
+
+  candidates.sort((x, y) => scoreCandidate(y) - scoreCandidate(x));
+  const selected = candidates.slice(0, maxChords);
+
+  // Draw heavier / shorter-range tertiary bonds on top by sorting ascending weight
+  const chords: BiochemicalChord[] = selected.map((cand) => {
+    const closeness = clamp(1 - (cand.distance - 3.8) / spanDenom, 0.1, 1);
+    const nodeA = nodes[cand.fromNode];
+    const nodeB = nodes[cand.toNode];
+    const color =
+      cand.kind === 'disulfide'
+        ? '#f4c542'
+        : cand.kind === 'aromatic'
+          ? mixHex(nodeA.color, nodeB.color, 0.35)
+          : mixHex(nodeA.color, nodeB.color, 0.5);
+    const weight =
+      cand.kind === 'disulfide'
+        ? 1.45
+        : Number((0.52 + closeness * 0.68).toFixed(3));
+
+    return {
+      from: cand.fromNode,
+      to: cand.toNode,
+      kind: cand.kind,
+      color,
+      weight,
+      distanceAngstrom: Number(cand.distance.toFixed(2)),
+    };
+  });
+
+  chords.sort((a, b) => a.weight - b.weight);
+  return { chords, rawCount: rawContacts.length };
+}
+
 export function buildChordProjectionModel(
   sequence: string,
   rect: Rect,
   settings: ArtSettings,
   sequenceType: SequenceType = 'protein',
+  structure3d?: ProteinStructure3D | null,
 ): ChordProjectionModel {
-  const opts = settings.chord ?? { showContacts: true, ringStyle: 'arc', arcOpacity: 0.48 };
+  const opts = settings.chord ?? {
+    showContacts: true,
+    ringStyle: 'arc',
+    arcOpacity: 0.48,
+    contactSource: 'spatial_3d',
+    distanceCutoff: 8.0,
+    minSeqSep: 6,
+  };
   const density = clamp(settings.density, 0.5, 2.0);
   const maxPoints = Math.round(clamp(320 * density, 90, 540));
   const { sampled, step } = sampleSequence(sequence, maxPoints);
@@ -189,6 +312,7 @@ export function buildChordProjectionModel(
       chords: [],
       step,
       totalLength: 0,
+      contactSourceUsed: 'heuristic',
     };
   }
 
@@ -252,8 +376,40 @@ export function buildChordProjectionModel(
     }
   }
 
-  const maxChords = Math.round(clamp(160 * density, 60, 260));
-  const chords = opts.showContacts ? findBiochemicalChords(sampled, sequenceType, nodes, maxChords) : [];
+  let chords: BiochemicalChord[] = [];
+  let contactSourceUsed: 'spatial_3d' | 'heuristic' = 'heuristic';
+  let structureModelId: string | undefined;
+  let rawSpatialContactCount: number | undefined;
+
+  if (opts.showContacts) {
+    const preferSpatial = sequenceType === 'protein' && opts.contactSource !== 'heuristic' && Boolean(structure3d);
+    if (preferSpatial && structure3d) {
+      const maxSpatialChords = Math.round(clamp(220 * density, 80, 360));
+      const distanceCutoff = clamp(opts.distanceCutoff ?? 8.0, 4.5, 14.0);
+      const minSeqSep = Math.round(clamp(opts.minSeqSep ?? 6, 3, 30));
+      const spatial = buildSpatialChords(
+        structure3d,
+        sequence,
+        nodes,
+        step,
+        maxSpatialChords,
+        distanceCutoff,
+        minSeqSep,
+      );
+      if (spatial.chords.length > 0) {
+        chords = spatial.chords;
+        contactSourceUsed = 'spatial_3d';
+        structureModelId = structure3d.modelId;
+        rawSpatialContactCount = spatial.rawCount;
+      } else {
+        const maxChords = Math.round(clamp(160 * density, 60, 260));
+        chords = findBiochemicalChords(sampled, sequenceType, nodes, maxChords);
+      }
+    } else {
+      const maxChords = Math.round(clamp(160 * density, 60, 260));
+      chords = findBiochemicalChords(sampled, sequenceType, nodes, maxChords);
+    }
+  }
 
   return {
     cx,
@@ -265,6 +421,9 @@ export function buildChordProjectionModel(
     chords,
     step,
     totalLength: sequence.length,
+    contactSourceUsed,
+    structureModelId,
+    rawSpatialContactCount,
   };
 }
 

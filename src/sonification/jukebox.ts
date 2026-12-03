@@ -187,6 +187,9 @@ export function applyJukeboxScene(
       showContacts: true,
       ringStyle: scene.chordRingStyle ?? current.chord?.ringStyle ?? 'arc',
       arcOpacity: scene.chordArcOpacity ?? 0.56,
+      contactSource: current.chord?.contactSource ?? 'spatial_3d',
+      distanceCutoff: current.chord?.distanceCutoff ?? 8.0,
+      minSeqSep: current.chord?.minSeqSep ?? 6,
     },
     voronoi: {
       distribution: scene.voronoiDistribution ?? current.voronoi?.distribution ?? 'phyllotaxis',

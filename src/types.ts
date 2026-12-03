@@ -122,6 +122,9 @@ export interface ChordSettings {
   showContacts: boolean;
   ringStyle: 'arc' | 'helical';
   arcOpacity: number;
+  contactSource?: 'spatial_3d' | 'heuristic';
+  distanceCutoff?: number;
+  minSeqSep?: number;
 }
 
 export interface ArtSettings {

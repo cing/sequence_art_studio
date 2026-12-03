@@ -282,6 +282,12 @@ export function JukeboxTvMode({
         <h2>{record.displayName ?? record.proteinName ?? record.accession ?? 'Specimen'}</h2>
         <div className="jukebox-plaque-meta">
           <span>{sceneLabel || getModeLabel(artSettings.mode)}</span>
+          {renderResult.summary.contactBadge ? (
+            <>
+              <span>·</span>
+              <span>{renderResult.summary.contactBadge}</span>
+            </>
+          ) : null}
           {palette ? (
             <>
               <span>·</span>
