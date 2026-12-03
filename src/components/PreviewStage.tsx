@@ -1,0 +1,296 @@
+import type { MutableRefObject, PointerEvent as ReactPointerEvent, RefObject } from 'react';
+import type { ArtSettings, LayoutResult, SequenceRecord, SonificationMood } from '../types';
+import { isDarkHex } from '../lib/color-utils';
+import { getModeLabel, SONIFICATION_MOOD_OPTIONS } from '../lib/defaults';
+import { getStyleForSequenceSymbol } from '../lib/style-map';
+import type { LegendEntry, LegendLayout } from '../lib/legend-layout';
+import type { RenderOutput } from '../renderers';
+import { renderSurface } from '../renderers/background';
+import { getSvgFilterId, renderSvgFinishDefs } from '../renderers/svgFilters';
+import {
+  SonificationHighlight,
+  type DrumVoice,
+  type PlaybackEntry,
+  type SequencePalette,
+} from '../sonification';
+import { ShaderBackdrop } from './ShaderBackdrop';
+import { SvgLegend } from './SvgLegend';
+
+interface PreviewStageProps {
+  record: SequenceRecord | null;
+  artSettings: ArtSettings;
+  layout: LayoutResult;
+  renderResult: RenderOutput | null;
+  legendLayout: LegendLayout | null;
+  legendEntries: LegendEntry[];
+  wangTerrainStates: string[];
+  shaderColors: [string, string, string, string];
+  uid: string;
+  darkMode: boolean;
+  svgRef: RefObject<SVGSVGElement>;
+  previewScale: number;
+  previewPan: { x: number; y: number };
+  previewDragging: boolean;
+  previewIsDefault: boolean;
+  isPlaying: boolean;
+  mood: SonificationMood;
+  palette: SequencePalette | null;
+  currentEntry: PlaybackEntry | null;
+  codonEntries: PlaybackEntry[] | null;
+  activeDrumHits: DrumVoice[];
+  beatEnergyRef: MutableRefObject<number>;
+  melodyEnergyRef: MutableRefObject<number>;
+  onPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  onPointerMove: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  onPointerUp: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  onResetView: () => void;
+  onZoom: (delta: number) => void;
+  onTogglePlay: () => void;
+  onChangeMood: (mood: SonificationMood) => void;
+  onLaunchJukebox: () => void;
+  onStartLegendDrag: (e: ReactPointerEvent<SVGGraphicsElement>, mode: 'move' | 'resize') => void;
+  onMoveLegendDrag: (e: ReactPointerEvent<SVGGraphicsElement>) => void;
+  onEndLegendDrag: (e: ReactPointerEvent<SVGGraphicsElement>) => void;
+}
+
+export function PreviewStage({
+  record,
+  artSettings,
+  layout,
+  renderResult,
+  legendLayout,
+  legendEntries,
+  wangTerrainStates,
+  shaderColors,
+  uid,
+  darkMode,
+  svgRef,
+  previewScale,
+  previewPan,
+  previewDragging,
+  previewIsDefault,
+  isPlaying,
+  mood,
+  palette,
+  currentEntry,
+  codonEntries,
+  activeDrumHits,
+  beatEnergyRef,
+  melodyEnergyRef,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onResetView,
+  onZoom,
+  onTogglePlay,
+  onChangeMood,
+  onLaunchJukebox,
+  onStartLegendDrag,
+  onMoveLegendDrag,
+  onEndLegendDrag,
+}: PreviewStageProps) {
+  const filterId = getSvgFilterId(artSettings.svgFinish, uid);
+  const darkCanvas = isDarkHex(artSettings.canvasBg);
+
+  // Sliding 20-residue sequence tape centered on active playing residue
+  const tapeWindow = (() => {
+    if (!record) return [];
+    const seq = record.sequence;
+    const focusIdx = currentEntry?.seqIndex ?? 0;
+    const windowSize = 20;
+    const start = Math.max(0, Math.min(seq.length - windowSize, focusIdx - 8));
+    const end = Math.min(seq.length, start + windowSize);
+    const items: Array<{ idx: number; ch: string; color: string; active: boolean }> = [];
+    for (let i = start; i < end; i += 1) {
+      const ch = seq[i];
+      const style = getStyleForSequenceSymbol(ch, record.sequenceType, artSettings);
+      const isActive = currentEntry
+        ? codonEntries
+          ? codonEntries.some((c) => c.seqIndex === i)
+          : currentEntry.seqIndex === i
+        : false;
+      items.push({ idx: i, ch, color: style.color, active: isActive });
+    }
+    return items;
+  })();
+
+  return (
+    <main className="preview-stage" aria-label="Artwork exhibition stage">
+      <ShaderBackdrop
+        mode={artSettings.shader ?? 'none'}
+        colors={shaderColors}
+        darkMode={darkMode}
+        beatEnergyRef={beatEnergyRef}
+        melodyEnergyRef={melodyEnergyRef}
+        className="stage-shader-backdrop"
+      />
+
+      {/* Archival drafting registration ticks */}
+      <span className="reg-mark tl" aria-hidden="true" />
+      <span className="reg-mark tr" aria-hidden="true" />
+      <span className="reg-mark bl" aria-hidden="true" />
+      <span className="reg-mark br" aria-hidden="true" />
+
+      {/* Top subtle telemetry bar over drafting mat */}
+      <div className="stage-meta-strip">
+        <span className="stage-mode-tag">
+          {getModeLabel(artSettings.mode)}
+          {renderResult ? ` · ${renderResult.summary.plotted} plotted` : ''}
+        </span>
+        {renderResult?.summary.warning ? (
+          <span className="stage-warning">{renderResult.summary.warning}</span>
+        ) : null}
+        {palette ? (
+          <span className="stage-music-tag">
+            {palette.rootName} {palette.scaleName} · {palette.bpm} BPM
+          </span>
+        ) : null}
+      </div>
+
+      <div className="stage-canvas-host">
+        {record ? (
+          <div
+            className={`stage-plate-wrap${previewDragging ? ' dragging' : ''}`}
+            style={{ transform: `translate(${previewPan.x}px, ${previewPan.y}px) scale(${previewScale})` }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onDoubleClick={onResetView}
+            title="Drag to pan · Double-click to reset view"
+          >
+            <svg
+              ref={svgRef}
+              viewBox={`0 0 ${layout.widthPx} ${layout.heightPx}`}
+              data-art-mode={artSettings.mode}
+              role="img"
+              aria-label="Sequence art preview"
+              width="100%"
+              height="100%"
+              preserveAspectRatio="xMidYMid meet"
+            >
+              {renderSvgFinishDefs(artSettings.svgFinish, uid)}
+              {renderSurface(layout.widthPx, layout.heightPx, artSettings.canvasBg)}
+
+              <g filter={filterId ? `url(#${filterId})` : undefined}>{renderResult?.nodes}</g>
+
+              <SonificationHighlight
+                entry={currentEntry}
+                codonEntries={codonEntries}
+                drumHits={activeDrumHits}
+                darkCanvas={darkCanvas}
+              />
+
+              {artSettings.showArtBorder ? (
+                <rect
+                  x={layout.artRect.x}
+                  y={layout.artRect.y}
+                  width={layout.artRect.width}
+                  height={layout.artRect.height}
+                  fill="none"
+                  stroke={darkCanvas ? 'rgba(244, 240, 232, 0.16)' : 'rgba(23, 22, 20, 0.14)'}
+                  strokeWidth={Math.max(1, Math.round(layout.widthPx * 0.001))}
+                />
+              ) : null}
+
+              {legendLayout ? (
+                <SvgLegend
+                  legendLayout={legendLayout}
+                  legendEntries={legendEntries}
+                  record={record}
+                  artSettings={artSettings}
+                  wangTerrainStates={wangTerrainStates}
+                  layoutWidthPx={layout.widthPx}
+                  darkMode={darkCanvas}
+                  onStartDrag={onStartLegendDrag}
+                  onMoveDrag={onMoveLegendDrag}
+                  onEndDrag={onEndLegendDrag}
+                />
+              ) : null}
+            </svg>
+          </div>
+        ) : (
+          <div className="stage-empty">
+            <h2>Select or paste a sequence</h2>
+            <p>Choose an archive specimen, upload FASTA, or fetch directly from UniProt or NCBI.</p>
+          </div>
+        )}
+      </div>
+
+      {/* Live sequence tape + unobtrusive floating bottom dock */}
+      <div className="stage-bottom-bar">
+        {tapeWindow.length > 0 ? (
+          <div className="sequence-tape" aria-label="Sequence tape">
+            <span className="tape-pos">
+              {currentEntry ? `#${currentEntry.seqIndex + 1}` : '1..'}
+            </span>
+            <div className="tape-cells">
+              {tapeWindow.map((item) => (
+                <span
+                  key={item.idx}
+                  className={`tape-cell${item.active ? ' active' : ''}`}
+                  style={{ '--cell-color': item.color } as React.CSSProperties}
+                  title={`Position ${item.idx + 1}: ${item.ch}`}
+                >
+                  {item.ch}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="stage-dock">
+          <button
+            type="button"
+            className={`dock-btn dock-play${isPlaying ? ' playing' : ''}`}
+            onClick={onTogglePlay}
+            disabled={!record}
+            title={isPlaying ? 'Pause sonification (Space)' : 'Listen to sequence (Space)'}
+          >
+            {isPlaying ? '■ Stop' : '▶ Listen'}
+          </button>
+
+          <select
+            className="dock-select"
+            aria-label="Audio mood"
+            value={mood}
+            onChange={(e) => onChangeMood(e.target.value as SonificationMood)}
+          >
+            {SONIFICATION_MOOD_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
+          <span className="dock-divider" />
+
+          <button type="button" className="dock-icon-btn" onClick={() => onZoom(-0.2)} aria-label="Zoom out">
+            −
+          </button>
+          <span className="dock-zoom-val">{Math.round(previewScale * 100)}%</span>
+          <button type="button" className="dock-icon-btn" onClick={() => onZoom(0.2)} aria-label="Zoom in">
+            +
+          </button>
+          {!previewIsDefault ? (
+            <button type="button" className="dock-btn" onClick={onResetView}>
+              Fit
+            </button>
+          ) : null}
+
+          <span className="dock-divider" />
+
+          <button
+            type="button"
+            className="dock-btn dock-tv"
+            onClick={onLaunchJukebox}
+            disabled={!record}
+            title="Enter Fullscreen Jukebox Party TV mode (J)"
+          >
+            TV Mode
+          </button>
+        </div>
+      </div>
+    </main>
+  );
+}
