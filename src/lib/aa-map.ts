@@ -39,6 +39,21 @@ export const PROTEIN_STYLE_SCHEMES: StyleSchemePreset[] = [
     label: 'Protein: Gallery Mosaic 20',
     description: 'Curated artistic palette with 20 harmonized but distinct colors.',
   },
+  {
+    id: 'protein_risograph',
+    label: 'Protein: Risograph Press',
+    description: 'Printmaker ink palette — vermilion, teal, sunflower, cobalt, and plum.',
+  },
+  {
+    id: 'protein_bioluminescent',
+    label: 'Protein: Bioluminescent Reef',
+    description: 'Luminous cyan, coral, seafoam, and ultraviolet tones for darkroom displays.',
+  },
+  {
+    id: 'protein_mineral_ochre',
+    label: 'Protein: Mineral & Ochre',
+    description: 'Natural history pigment palette — terracotta, lapis, sage, ochre, and slate.',
+  },
 ];
 
 export function normalizeProteinResidue(raw: string): string {
@@ -201,6 +216,90 @@ function galleryTwentyMap(): ResidueStyleMap {
   return fromAssignments(assignments);
 }
 
+function risographMap(): ResidueStyleMap {
+  return fromAssignments({
+    A: { color: '#00838a', shape: 'circle' },
+    V: { color: '#007880', shape: 'circle' },
+    L: { color: '#1b6ca8', shape: 'circle' },
+    I: { color: '#155d94', shape: 'circle' },
+    M: { color: '#2b9389', shape: 'circle' },
+    F: { color: '#6b3fa0', shape: 'diamond' },
+    W: { color: '#563185', shape: 'diamond' },
+    Y: { color: '#8a4fb8', shape: 'diamond' },
+    S: { color: '#f2b705', shape: 'square' },
+    T: { color: '#e59f16', shape: 'square' },
+    N: { color: '#f2c94c', shape: 'square' },
+    Q: { color: '#d98f1e', shape: 'square' },
+    K: { color: '#0057a8', shape: 'triangle' },
+    R: { color: '#246eb9', shape: 'triangle' },
+    H: { color: '#3b82c4', shape: 'triangle' },
+    D: { color: '#d93829', shape: 'hex' },
+    E: { color: '#e6513e', shape: 'hex' },
+    C: { color: '#f26a4b', shape: 'ring' },
+    G: { color: '#f28b50', shape: 'hex' },
+    P: { color: '#c44536', shape: 'ring' },
+    U: { color: '#f26a4b', shape: 'ring' },
+    O: { color: '#246eb9', shape: 'triangle' },
+    X: { color: '#7a8288', shape: 'circle' },
+  });
+}
+
+function bioluminescentMap(): ResidueStyleMap {
+  return fromAssignments({
+    A: { color: '#00d2b8', shape: 'circle' },
+    V: { color: '#00b4d8', shape: 'circle' },
+    L: { color: '#0096c7', shape: 'circle' },
+    I: { color: '#18c4a8', shape: 'circle' },
+    M: { color: '#2ec4b6', shape: 'circle' },
+    F: { color: '#b565f7', shape: 'diamond' },
+    W: { color: '#9b5de5', shape: 'diamond' },
+    Y: { color: '#d67bff', shape: 'diamond' },
+    S: { color: '#64dfdf', shape: 'square' },
+    T: { color: '#48bfe3', shape: 'square' },
+    N: { color: '#80ffdb', shape: 'square' },
+    Q: { color: '#56cfe1', shape: 'square' },
+    K: { color: '#4cc9f0', shape: 'triangle' },
+    R: { color: '#4361ee', shape: 'triangle' },
+    H: { color: '#5e60ce', shape: 'triangle' },
+    D: { color: '#ff4d6d', shape: 'hex' },
+    E: { color: '#ff758f', shape: 'hex' },
+    C: { color: '#fee440', shape: 'ring' },
+    G: { color: '#ff9f1c', shape: 'hex' },
+    P: { color: '#f15bb5', shape: 'ring' },
+    U: { color: '#fee440', shape: 'ring' },
+    O: { color: '#4cc9f0', shape: 'triangle' },
+    X: { color: '#8b95a5', shape: 'circle' },
+  });
+}
+
+function mineralOchreMap(): ResidueStyleMap {
+  return fromAssignments({
+    A: { color: '#4a6b5d', shape: 'circle' },
+    V: { color: '#3b594c', shape: 'circle' },
+    L: { color: '#5c7c6d', shape: 'circle' },
+    I: { color: '#2f4b3f', shape: 'circle' },
+    M: { color: '#6f8f7b', shape: 'circle' },
+    F: { color: '#704e6f', shape: 'diamond' },
+    W: { color: '#5a3d5c', shape: 'diamond' },
+    Y: { color: '#89627e', shape: 'diamond' },
+    S: { color: '#d4a259', shape: 'square' },
+    T: { color: '#c49147', shape: 'square' },
+    N: { color: '#e0b774', shape: 'square' },
+    Q: { color: '#b8833e', shape: 'square' },
+    K: { color: '#2c537a', shape: 'triangle' },
+    R: { color: '#3b6791', shape: 'triangle' },
+    H: { color: '#4d7ba3', shape: 'triangle' },
+    D: { color: '#b54632', shape: 'hex' },
+    E: { color: '#c95c44', shape: 'hex' },
+    C: { color: '#dfa94c', shape: 'ring' },
+    G: { color: '#a6764c', shape: 'hex' },
+    P: { color: '#8c5338', shape: 'ring' },
+    U: { color: '#dfa94c', shape: 'ring' },
+    O: { color: '#3b6791', shape: 'triangle' },
+    X: { color: '#8a857e', shape: 'circle' },
+  });
+}
+
 export function buildProteinStyleMapFromScheme(schemeId: string): ResidueStyleMap {
   if (schemeId === 'protein_reduced_5') {
     return reducedFiveMap();
@@ -213,6 +312,15 @@ export function buildProteinStyleMapFromScheme(schemeId: string): ResidueStyleMa
   }
   if (schemeId === 'protein_gallery_20') {
     return galleryTwentyMap();
+  }
+  if (schemeId === 'protein_risograph') {
+    return risographMap();
+  }
+  if (schemeId === 'protein_bioluminescent') {
+    return bioluminescentMap();
+  }
+  if (schemeId === 'protein_mineral_ochre') {
+    return mineralOchreMap();
   }
   return physicochemicalMap();
 }

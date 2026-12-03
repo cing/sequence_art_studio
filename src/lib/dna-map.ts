@@ -31,6 +31,16 @@ export const DNA_STYLE_SCHEMES: DnaStyleSchemePreset[] = [
     label: 'DNA: Mosaic Contrast 4-base',
     description: 'High-contrast art palette tuned for Wang-tile style mosaics.',
   },
+  {
+    id: 'dna_bioluminescent',
+    label: 'DNA: Bioluminescent Prism',
+    description: 'Luminous cyan, magenta, gold, and electric violet base palette.',
+  },
+  {
+    id: 'dna_risograph',
+    label: 'DNA: Risograph Archival',
+    description: 'Printmaking ink palette — teal, cobalt, marigold, and vermilion.',
+  },
 ];
 
 export function normalizeDnaSymbol(raw: string): string {
@@ -145,6 +155,46 @@ function mosaicFourMap(): ResidueStyleMap {
   });
 }
 
+function bioluminescentDnaMap(): ResidueStyleMap {
+  return fromAssignments({
+    A: { color: '#00e5c3', shape: 'circle' },
+    C: { color: '#4cc9f0', shape: 'square' },
+    G: { color: '#ffd166', shape: 'diamond' },
+    T: { color: '#ff4d8d', shape: 'triangle' },
+    R: { color: '#80ffdb', shape: 'hex' },
+    Y: { color: '#b565f7', shape: 'hex' },
+    S: { color: '#64dfdf', shape: 'ring' },
+    W: { color: '#ff9f1c', shape: 'ring' },
+    K: { color: '#f15bb5', shape: 'hex' },
+    M: { color: '#48bfe3', shape: 'hex' },
+    B: { color: '#9b5de5', shape: 'triangle' },
+    D: { color: '#2ec4b6', shape: 'diamond' },
+    H: { color: '#ff758f', shape: 'square' },
+    V: { color: '#00b4d8', shape: 'circle' },
+    N: { color: '#8b95a5', shape: 'ring' },
+  });
+}
+
+function risographDnaMap(): ResidueStyleMap {
+  return fromAssignments({
+    A: { color: '#00838a', shape: 'circle' },
+    C: { color: '#1e5aa8', shape: 'square' },
+    G: { color: '#e5a01d', shape: 'diamond' },
+    T: { color: '#d43d2c', shape: 'triangle' },
+    R: { color: '#3b8c7d', shape: 'hex' },
+    Y: { color: '#a3486c', shape: 'hex' },
+    S: { color: '#2b7a9b', shape: 'ring' },
+    W: { color: '#d97a38', shape: 'ring' },
+    K: { color: '#c45c3e', shape: 'hex' },
+    M: { color: '#326da8', shape: 'hex' },
+    B: { color: '#6b4c8c', shape: 'triangle' },
+    D: { color: '#6c8a52', shape: 'diamond' },
+    H: { color: '#d46a4c', shape: 'square' },
+    V: { color: '#2f8a78', shape: 'circle' },
+    N: { color: '#7a8288', shape: 'ring' },
+  });
+}
+
 export function buildDnaStyleMapFromScheme(schemeId: string): ResidueStyleMap {
   if (schemeId === 'dna_reduced_2') {
     return reducedTwoMap();
@@ -154,6 +204,12 @@ export function buildDnaStyleMapFromScheme(schemeId: string): ResidueStyleMap {
   }
   if (schemeId === 'dna_mosaic_4') {
     return mosaicFourMap();
+  }
+  if (schemeId === 'dna_bioluminescent') {
+    return bioluminescentDnaMap();
+  }
+  if (schemeId === 'dna_risograph') {
+    return risographDnaMap();
   }
   return classicMap();
 }
