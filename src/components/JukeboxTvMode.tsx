@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { ArtSettings, SequenceRecord, ShaderMode, SonificationMood } from '../types';
 import { getModeLabel, sequenceUnit, SONIFICATION_MOOD_OPTIONS } from '../lib/defaults';
-import { renderArt } from '../renderers';
+import type { RenderOutput } from '../renderers';
 import { getSvgFilterId, renderSvgFinishDefs } from '../renderers/svgFilters';
 import {
   SonificationHighlight,
@@ -11,9 +11,14 @@ import {
 } from '../sonification';
 import { ShaderBackdrop } from './ShaderBackdrop';
 
+export const TV_WIDTH = 1920;
+export const TV_HEIGHT = 1080;
+export const TV_ART_RECT = { x: 80, y: 54, width: 1760, height: 972 };
+
 interface JukeboxTvModeProps {
   record: SequenceRecord;
   artSettings: ArtSettings;
+  renderResult: RenderOutput;
   shaderColors: [string, string, string, string];
   uid: string;
   isPlaying: boolean;
@@ -34,7 +39,6 @@ interface JukeboxTvModeProps {
   activeDrumHits: DrumVoice[];
   beatEnergyRef: MutableRefObject<number>;
   melodyEnergyRef: MutableRefObject<number>;
-  onPlaybackEntriesChange: (entries: PlaybackEntry[]) => void;
   onTogglePlay: () => void;
   onNextTrack: () => void;
   onPrevTrack: () => void;
@@ -47,13 +51,10 @@ interface JukeboxTvModeProps {
   onExit: () => void;
 }
 
-const TV_WIDTH = 1920;
-const TV_HEIGHT = 1080;
-const TV_ART_RECT = { x: 80, y: 54, width: 1760, height: 972 };
-
 export function JukeboxTvMode({
   record,
   artSettings,
+  renderResult,
   shaderColors,
   uid,
   isPlaying,
@@ -74,7 +75,6 @@ export function JukeboxTvMode({
   activeDrumHits,
   beatEnergyRef,
   melodyEnergyRef,
-  onPlaybackEntriesChange,
   onTogglePlay,
   onNextTrack,
   onPrevTrack,
@@ -91,16 +91,6 @@ export function JukeboxTvMode({
   const [fadeKey, setFadeKey] = useState(0);
   const idleTimerRef = useRef<number | null>(null);
   const plaqueTimerRef = useRef<number | null>(null);
-
-  const renderResult = useMemo(
-    () => renderArt(record.sequence, record.sequenceType, TV_ART_RECT, artSettings, `${uid}-tv`),
-    [record.sequence, record.sequenceType, artSettings, uid],
-  );
-
-  // Synchronize TV art coordinates to sonification highlight engine without rebuilding SVG on note ticks
-  useEffect(() => {
-    onPlaybackEntriesChange(renderResult.playbackEntries);
-  }, [renderResult, onPlaybackEntriesChange]);
 
   // Brief gallery plaque reveal whenever specimen or visual style transitions
   useEffect(() => {

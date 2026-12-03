@@ -27,6 +27,7 @@ export class SequenceAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private musicBus: GainNode | null = null;
+  private trackBus: GainNode | null = null;
   private reverbSend: GainNode | null = null;
   private delaySend: GainNode | null = null;
   private delayNode: DelayNode | null = null;
@@ -81,11 +82,46 @@ export class SequenceAudioEngine {
     delayFeedback.connect(this.delayNode);
     delayFilter.connect(this.masterGain);
 
+    // Per-track sub-bus so switching proteins fades out sustained chords cleanly with zero key clash
+    this.trackBus = this.createTrackBus();
+
     // Percussion bus
     this.drumGain = this.ctx.createGain();
     this.drumGain.gain.value = 0.5;
     this.drumGain.connect(this.masterGain);
     this.drumEngine = new DrumEngine(this.ctx, this.drumGain);
+  }
+
+  private createTrackBus(): GainNode | null {
+    if (!this.ctx || !this.musicBus || !this.reverbSend) return null;
+    const bus = this.ctx.createGain();
+    bus.gain.value = 1;
+    bus.connect(this.musicBus);
+    bus.connect(this.reverbSend);
+    return bus;
+  }
+
+  /**
+   * Smoothly fades out all sustained voices from the outgoing protein track
+   * and mounts a clean fresh voice bus for the incoming protein.
+   */
+  crossfadeTrack(fadeSeconds = 0.22): void {
+    if (!this.ctx || !this.musicBus) return;
+    const oldBus = this.trackBus;
+    const now = this.ctx.currentTime;
+    if (oldBus) {
+      oldBus.gain.cancelScheduledValues(now);
+      oldBus.gain.setValueAtTime(oldBus.gain.value, now);
+      oldBus.gain.linearRampToValueAtTime(0.0001, now + fadeSeconds);
+      window.setTimeout(() => {
+        try {
+          oldBus.disconnect();
+        } catch {
+          /* already disconnected */
+        }
+      }, Math.ceil((fadeSeconds + 0.1) * 1000));
+    }
+    this.trackBus = this.createTrackBus();
   }
 
   setVolume(volume: number): void {
@@ -136,8 +172,7 @@ export class SequenceAudioEngine {
       outputTarget = panner;
     }
 
-    outputTarget.connect(this.musicBus);
-    outputTarget.connect(this.reverbSend);
+    outputTarget.connect(this.trackBus ?? this.musicBus);
     outputTarget.connect(this.delaySend);
 
     const osc1 = this.ctx.createOscillator();
@@ -206,8 +241,7 @@ export class SequenceAudioEngine {
     filter.Q.value = 0.8;
 
     filter.connect(chordGain);
-    chordGain.connect(this.musicBus);
-    chordGain.connect(this.reverbSend);
+    chordGain.connect(this.trackBus ?? this.musicBus);
 
     freqs.forEach((f, idx) => {
       if (!this.ctx) return;
@@ -248,7 +282,7 @@ export class SequenceAudioEngine {
     oscWarm.connect(warmGain);
     warmGain.connect(filter);
     filter.connect(gain);
-    gain.connect(this.musicBus);
+    gain.connect(this.trackBus ?? this.musicBus);
 
     oscSub.start(startTime);
     oscWarm.start(startTime);
@@ -290,6 +324,7 @@ export class SequenceAudioEngine {
       this.ctx = null;
       this.masterGain = null;
       this.musicBus = null;
+      this.trackBus = null;
       this.reverbSend = null;
       this.delaySend = null;
       this.delayNode = null;

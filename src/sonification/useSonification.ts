@@ -17,6 +17,7 @@ interface ScheduledVisual {
   entry: PlaybackEntry | null;
   codonEntries: PlaybackEntry[] | null;
   isNoteStrike: boolean;
+  isBarDownbeat: boolean;
   strikeId: number;
   noteDuration: number;
   time: number;
@@ -29,6 +30,24 @@ export interface UseSonificationOptions {
   mood?: SonificationMood;
   volume?: number;
   onEnergyPulse?: (beat: number, melody: number) => void;
+  onBarDownbeat?: () => void;
+}
+
+function remapEntryToMap(entry: PlaybackEntry | null, map: PlaybackEntry[] | null): PlaybackEntry | null {
+  if (!entry || !map || map.length === 0) return null;
+  const exact = map.find((item) => item.seqIndex === entry.seqIndex);
+  if (exact) return exact;
+  // Nearest seqIndex fallback when two renderers sample long sequences at slightly different steps
+  let best = map[0];
+  let bestDist = Math.abs(best.seqIndex - entry.seqIndex);
+  for (let i = 1; i < map.length; i += 1) {
+    const dist = Math.abs(map[i].seqIndex - entry.seqIndex);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = map[i];
+    }
+  }
+  return best;
 }
 
 const AROMATIC_RESIDUES = new Set(['F', 'W', 'Y']);
@@ -75,7 +94,7 @@ export function useSonification(
   sequence: string,
   options: UseSonificationOptions = {},
 ) {
-  const { mood = 'downtempo', volume = 0.65, onEnergyPulse } = options;
+  const { mood = 'downtempo', volume = 0.65, onEnergyPulse, onBarDownbeat } = options;
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentEntry, setCurrentEntry] = useState<PlaybackEntry | null>(null);
@@ -104,6 +123,8 @@ export function useSonification(
   volumeRef.current = volume;
   const onEnergyPulseRef = useRef(onEnergyPulse);
   onEnergyPulseRef.current = onEnergyPulse;
+  const onBarDownbeatRef = useRef(onBarDownbeat);
+  onBarDownbeatRef.current = onBarDownbeat;
 
   const palette = useMemo<SequencePalette | null>(() => {
     if (!sequence) return null;
@@ -115,10 +136,11 @@ export function useSonification(
     return buildDrumPattern(sequence, sequenceType, palette);
   }, [sequence, sequenceType, palette]);
 
-  // Reset cursor cleanly when the actual sequence changes (not when art style changes)
+  // Reset cursor & crossfade outgoing voice bus cleanly when the actual sequence changes
   const prevSequenceRef = useRef<string>(sequence);
   useEffect(() => {
     if (prevSequenceRef.current && prevSequenceRef.current !== sequence) {
+      engineRef.current?.crossfadeTrack(0.2);
       audioIndexRef.current = 0;
       drumStepRef.current = 0;
       chordStepRef.current = 0;
@@ -132,12 +154,28 @@ export function useSonification(
     prevSequenceRef.current = sequence;
   }, [sequence]);
 
-  // Clear trail when playbackMap geometry changes (e.g., mode switch in Jukebox TV) so trail never spans stale coordinates
+  // When playbackMap geometry changes on the same sequence (visual style morph),
+  // immediately remap current highlight and queued visuals to the new layout's coordinates!
   const prevMapRef = useRef<PlaybackEntry[] | null>(playbackMap);
   useEffect(() => {
     if (prevMapRef.current !== playbackMap) {
-      setRecentTrail([]);
       prevMapRef.current = playbackMap;
+      setRecentTrail([]);
+      if (playbackMap && playbackMap.length > 0) {
+        setCurrentEntry((cur) => remapEntryToMap(cur, playbackMap));
+        setCodonEntries((cur) =>
+          cur ? cur.map((e) => remapEntryToMap(e, playbackMap)).filter((e): e is PlaybackEntry => e !== null) : null,
+        );
+        visualQueueRef.current = visualQueueRef.current.map((item) => ({
+          ...item,
+          entry: remapEntryToMap(item.entry, playbackMap),
+          codonEntries: item.codonEntries
+            ? item.codonEntries
+                .map((e) => remapEntryToMap(e, playbackMap))
+                .filter((e): e is PlaybackEntry => e !== null)
+            : null,
+        }));
+      }
     }
   }, [playbackMap]);
 
@@ -214,8 +252,9 @@ export function useSonification(
         const noteTime = nextNoteTimeRef.current + swingOffset;
 
         // 1. Evolving pad chord & bass (omitted in Minimal Plucked so every single sound maps 1:1 to a cell!)
-        if (activeMood !== 'minimal') {
-          if (stepNum === 0) {
+        const isBarDownbeat = stepNum === 0 && chordStepRef.current > 0;
+        if (stepNum === 0) {
+          if (activeMood !== 'minimal') {
             const degree = chordProg[chordStepRef.current % chordProg.length];
             const { bassHz, padHz } = getScaleChordFrequencies(palette, degree);
             engine.playPadChord(
@@ -225,12 +264,16 @@ export function useSonification(
               nextNoteTimeRef.current,
             );
             engine.playBass(bassHz, activeMood === 'pulse' ? 0.72 : 0.52, sixteenthSec * 6, nextNoteTimeRef.current);
-            chordStepRef.current += 1;
-          } else if ((stepNum === 6 || stepNum === 10) && (activeMood === 'downtempo' || activeMood === 'pulse')) {
-            const prevDegree = chordProg[Math.max(0, chordStepRef.current - 1) % chordProg.length];
-            const { bassHz } = getScaleChordFrequencies(palette, prevDegree);
-            engine.playBass(bassHz * (stepNum === 10 ? 1.5 : 1), 0.42, sixteenthSec * 3.5, noteTime);
           }
+          chordStepRef.current += 1;
+        } else if (
+          activeMood !== 'minimal' &&
+          (stepNum === 6 || stepNum === 10) &&
+          (activeMood === 'downtempo' || activeMood === 'pulse')
+        ) {
+          const prevDegree = chordProg[Math.max(0, chordStepRef.current - 1) % chordProg.length];
+          const { bassHz } = getScaleChordFrequencies(palette, prevDegree);
+          engine.playBass(bassHz * (stepNum === 10 ? 1.5 : 1), 0.42, sixteenthSec * 3.5, noteTime);
         }
 
         // 2. Melodic residue strike — STRICTLY 1-to-1 with advancing the visual cell highlight!
@@ -295,13 +338,14 @@ export function useSonification(
 
         drumStepRef.current = (drumStepRef.current + 1) % 16;
 
-        // Only enqueue a visual event when either a note struck OR percussion pulsed,
+        // Only enqueue a visual event when a note struck, percussion pulsed, or a bar downbeat arrived,
         // using the exact swung `noteTime` so visuals fire at the exact millisecond the sound hits!
-        if (playMelodyThisStep || drumHitsForStep.length > 0) {
+        if (playMelodyThisStep || drumHitsForStep.length > 0 || isBarDownbeat) {
           visualQueueRef.current.push({
             entry: struckEntry,
             codonEntries: codonEntriesForStep,
             isNoteStrike: playMelodyThisStep,
+            isBarDownbeat,
             strikeId: currentStrikeId,
             noteDuration: struckDur,
             time: noteTime,
@@ -317,9 +361,14 @@ export function useSonification(
       // Apply all visual events whose exact audio-clock time has arrived
       const queue = visualQueueRef.current;
       let newVisualIdx = activeVisualIndexRef.current;
+      let barDownbeatTriggered = false;
       while (newVisualIdx + 1 < queue.length && queue[newVisualIdx + 1].time <= now) {
         newVisualIdx += 1;
         const item = queue[newVisualIdx];
+
+        if (item.isBarDownbeat) {
+          barDownbeatTriggered = true;
+        }
 
         if (item.isNoteStrike && item.entry) {
           const struck = item.entry;
@@ -349,6 +398,10 @@ export function useSonification(
           queue.splice(0, trim);
           activeVisualIndexRef.current -= trim;
         }
+      }
+
+      if (barDownbeatTriggered) {
+        onBarDownbeatRef.current?.();
       }
 
       rafRef.current = requestAnimationFrame(scheduler);

@@ -36,9 +36,8 @@ import {
   applyJukeboxScene,
   pickNextIndex,
   useSonification,
-  type PlaybackEntry,
 } from './sonification';
-import { JukeboxTvMode } from './components/JukeboxTvMode';
+import { JukeboxTvMode, TV_ART_RECT } from './components/JukeboxTvMode';
 import { PreviewStage } from './components/PreviewStage';
 import { StudioSidebar, type SidebarTab } from './components/StudioSidebar';
 import { TopBar } from './components/TopBar';
@@ -94,11 +93,15 @@ function App() {
   const [styleIntervalSec, setStyleIntervalSec] = useState(18);
   const [jukeboxTrackIdx, setJukeboxTrackIdx] = useState(0);
   const [jukeboxSceneIdx, setJukeboxSceneIdx] = useState(0);
-  const [tvPlaybackEntries, setTvPlaybackEntries] = useState<PlaybackEntry[] | null>(null);
 
   const savedStudioSettingsRef = useRef<ArtSettings | null>(null);
   const styleTickCountRef = useRef(0);
   const shuffleStepRef = useRef(0);
+  const jukeboxSceneIdxRef = useRef(0);
+  const jukeboxTrackIdxRef = useRef(0);
+  const pendingAutoAdvanceRef = useRef(false);
+  const pendingTrackSwitchRef = useRef<1 | -1 | null>(null);
+  const isPlayingRef = useRef(false);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const uidRef = useRef(`seq-art-${Math.random().toString(36).slice(2, 9)}`);
@@ -220,17 +223,29 @@ function App() {
     [artSettings.legend, exportSettings.presetId],
   );
 
-  // Single unified model build returning both SVG nodes and playback coordinates
+  // Single unified synchronous model build for Studio or Jukebox TV (eliminates 1-frame stale playback coordinates)
   const renderResult = useMemo(() => {
     if (!record || jukeboxActive) return null;
     return renderArt(record.sequence, record.sequenceType, layout.artRect, artSettings, uidRef.current);
   }, [record, layout.artRect, artSettings, jukeboxActive]);
 
-  const activePlaybackMap = jukeboxActive ? tvPlaybackEntries : (renderResult?.playbackEntries ?? null);
+  const tvRenderResult = useMemo(() => {
+    if (!record || !jukeboxActive) return null;
+    return renderArt(record.sequence, record.sequenceType, TV_ART_RECT, artSettings, `${uidRef.current}-tv`);
+  }, [record, artSettings, jukeboxActive]);
+
+  const activePlaybackMap = jukeboxActive
+    ? (tvRenderResult?.playbackEntries ?? null)
+    : (renderResult?.playbackEntries ?? null);
 
   const handleEnergyPulse = useCallback((beat: number, melody: number) => {
     beatEnergyRef.current = Math.max(beatEnergyRef.current, beat);
     melodyEnergyRef.current = Math.max(melodyEnergyRef.current, melody);
+  }, []);
+
+  const barDownbeatHandlerRef = useRef<() => void>(() => {});
+  const handleBarDownbeat = useCallback(() => {
+    barDownbeatHandlerRef.current();
   }, []);
 
   const {
@@ -249,7 +264,9 @@ function App() {
     mood,
     volume,
     onEnergyPulse: handleEnergyPulse,
+    onBarDownbeat: handleBarDownbeat,
   });
+  isPlayingRef.current = isPlaying;
 
   const shaderColors = useMemo<[string, string, string, string]>(() => {
     if (!record) return ['#2a9d8f', '#c8422b', '#24527a', '#e5a01d'];
@@ -343,6 +360,7 @@ function App() {
     const wrapped = ((index % SHOWCASE_SPECIMENS.length) + SHOWCASE_SPECIMENS.length) % SHOWCASE_SPECIMENS.length;
     const spec = SHOWCASE_SPECIMENS[wrapped];
     const nextRecord = specimenToSequenceRecord(spec);
+    jukeboxTrackIdxRef.current = wrapped;
     setJukeboxTrackIdx(wrapped);
     setActiveSpecimenId(spec.id);
     setRecord(nextRecord);
@@ -388,9 +406,12 @@ function App() {
     const currentIdx = activeSpecimenId
       ? Math.max(0, SHOWCASE_SPECIMENS.findIndex((s) => s.id === activeSpecimenId))
       : 0;
+    jukeboxTrackIdxRef.current = currentIdx;
     setJukeboxTrackIdx(currentIdx);
+    pendingAutoAdvanceRef.current = false;
+    pendingTrackSwitchRef.current = null;
 
-    const startScene = JUKEBOX_SCENES[jukeboxSceneIdx % JUKEBOX_SCENES.length];
+    const startScene = JUKEBOX_SCENES[jukeboxSceneIdxRef.current % JUKEBOX_SCENES.length];
     setArtSettings((cur) => applyJukeboxScene(cur, startScene, record?.sequenceType ?? 'protein'));
     setJukeboxActive(true);
     playSonification();
@@ -418,38 +439,74 @@ function App() {
   }, [stopSonification]);
 
   const advanceJukeboxStyle = useCallback(() => {
-    setJukeboxSceneIdx((prev) => {
-      const next = (prev + 1) % JUKEBOX_SCENES.length;
-      const scene = JUKEBOX_SCENES[next];
-      setArtSettings((cur) => applyJukeboxScene(cur, scene, record?.sequenceType ?? 'protein'));
-      return next;
-    });
+    const next = (jukeboxSceneIdxRef.current + 1) % JUKEBOX_SCENES.length;
+    jukeboxSceneIdxRef.current = next;
+    setJukeboxSceneIdx(next);
+    const scene = JUKEBOX_SCENES[next];
+    setArtSettings((cur) => applyJukeboxScene(cur, scene, record?.sequenceType ?? 'protein'));
   }, [record?.sequenceType]);
 
   const advanceJukeboxTrack = useCallback(
     (direction: 1 | -1 = 1) => {
       shuffleStepRef.current += 1;
       styleTickCountRef.current = 0;
+      pendingAutoAdvanceRef.current = false;
+      pendingTrackSwitchRef.current = null;
       const nextIdx =
         direction === 1
-          ? pickNextIndex(jukeboxTrackIdx, SHOWCASE_SPECIMENS.length, jukeboxShuffle, shuffleStepRef.current)
-          : (jukeboxTrackIdx - 1 + SHOWCASE_SPECIMENS.length) % SHOWCASE_SPECIMENS.length;
+          ? pickNextIndex(jukeboxTrackIdxRef.current, SHOWCASE_SPECIMENS.length, jukeboxShuffle, shuffleStepRef.current)
+          : (jukeboxTrackIdxRef.current - 1 + SHOWCASE_SPECIMENS.length) % SHOWCASE_SPECIMENS.length;
+      const nextSpec = SHOWCASE_SPECIMENS[nextIdx];
       selectSpecimenByIndex(nextIdx, false);
-      advanceJukeboxStyle();
+      // Apply next scene cleanly with the incoming specimen's sequenceType
+      const nextSceneIdx = (jukeboxSceneIdxRef.current + 1) % JUKEBOX_SCENES.length;
+      jukeboxSceneIdxRef.current = nextSceneIdx;
+      setJukeboxSceneIdx(nextSceneIdx);
+      const scene = JUKEBOX_SCENES[nextSceneIdx];
+      setArtSettings((cur) => applyJukeboxScene(cur, scene, nextSpec.sequenceType));
     },
-    [jukeboxTrackIdx, jukeboxShuffle, selectSpecimenByIndex, advanceJukeboxStyle],
+    [jukeboxShuffle, selectSpecimenByIndex],
   );
 
-  // Unattended Jukebox Party TV timer: cycles visual styles every styleIntervalSec and switches protein every 3 styles!
+  // Beat-quantized execution: runs queued auto-transitions right on the musical bar downbeat
+  barDownbeatHandlerRef.current = () => {
+    if (!jukeboxActive) return;
+    if (pendingTrackSwitchRef.current !== null) {
+      const dir = pendingTrackSwitchRef.current;
+      pendingTrackSwitchRef.current = null;
+      advanceJukeboxTrack(dir);
+      return;
+    }
+    if (!pendingAutoAdvanceRef.current) return;
+    pendingAutoAdvanceRef.current = false;
+    styleTickCountRef.current += 1;
+    if (styleTickCountRef.current >= 3) {
+      styleTickCountRef.current = 0;
+      advanceJukeboxTrack(1);
+    } else {
+      advanceJukeboxStyle();
+    }
+  };
+
+  // Unattended Jukebox Party TV timer: arms style/protein transitions to fire quantized to the next musical downbeat
   useEffect(() => {
-    if (!jukeboxActive || !jukeboxAutoCycle) return;
+    if (!jukeboxActive || !jukeboxAutoCycle) {
+      pendingAutoAdvanceRef.current = false;
+      return;
+    }
     const timer = window.setInterval(() => {
-      styleTickCountRef.current += 1;
-      if (styleTickCountRef.current >= 3) {
-        styleTickCountRef.current = 0;
-        advanceJukeboxTrack(1);
+      if (isPlayingRef.current) {
+        // Arm transition so it lands cleanly on beat 1 of the next bar!
+        pendingAutoAdvanceRef.current = true;
       } else {
-        advanceJukeboxStyle();
+        // When audio is paused, advance immediately on wall-clock interval
+        styleTickCountRef.current += 1;
+        if (styleTickCountRef.current >= 3) {
+          styleTickCountRef.current = 0;
+          advanceJukeboxTrack(1);
+        } else {
+          advanceJukeboxStyle();
+        }
       }
     }, styleIntervalSec * 1000);
 
@@ -777,12 +834,13 @@ function App() {
     }
   }
 
-  if (jukeboxActive && record) {
+  if (jukeboxActive && record && tvRenderResult) {
     const activeScene = JUKEBOX_SCENES[jukeboxSceneIdx % JUKEBOX_SCENES.length];
     return (
       <JukeboxTvMode
         record={record}
         artSettings={artSettings}
+        renderResult={tvRenderResult}
         shaderColors={shaderColors}
         uid={uidRef.current}
         isPlaying={isPlaying}
@@ -803,7 +861,6 @@ function App() {
         activeDrumHits={activeDrumHits}
         beatEnergyRef={beatEnergyRef}
         melodyEnergyRef={melodyEnergyRef}
-        onPlaybackEntriesChange={setTvPlaybackEntries}
         onTogglePlay={toggleSonification}
         onNextTrack={() => advanceJukeboxTrack(1)}
         onPrevTrack={() => advanceJukeboxTrack(-1)}
