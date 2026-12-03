@@ -590,13 +590,11 @@ export function buildWangMazeModel(
     rows = Math.ceil(rect.height / tileSpan) + 2;
     gapRatio = 0;
     const totalNeeded = columns * rows;
-    if (totalNeeded > sampled.length) {
-      let repeated = '';
-      while (repeated.length < totalNeeded) {
-        repeated += sampled;
-      }
-      sampled = repeated.slice(0, totalNeeded);
+    let repeated = sampled;
+    while (repeated.length < totalNeeded) {
+      repeated += sampled;
     }
+    sampled = repeated.slice(0, totalNeeded);
   } else {
     tileSpan = Math.min(rect.width / columns, rect.height / rows);
   }

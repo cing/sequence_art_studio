@@ -396,5 +396,15 @@ describe('renderer determinism', () => {
       expect(entry.cy).toBeLessThan(tvRect.height);
       expect(entry.seqIndex).toBeLessThan(seq.length);
     }
+
+    // Verify all 4 full-bleed tiling renderers work cleanly for both short and long sequences
+    const longSeq = seq.repeat(6);
+    for (const mode of ['celtic_knot', 'truchet_tiles', 'hex_weave', 'wang_maze'] as const) {
+      for (const s of [seq, longSeq]) {
+        const out = renderArt(s, 'protein', tvRect, { ...settings, mode, fullBleed: true }, `uid-fb-${mode}`);
+        expect(out.summary.plotted).toBeGreaterThan(0);
+        expect(out.playbackEntries.length).toBeGreaterThan(0);
+      }
+    }
   });
 });
