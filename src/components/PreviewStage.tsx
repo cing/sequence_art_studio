@@ -226,6 +226,7 @@ export function PreviewStage({
 
                 <SonificationHighlight
                   entry={currentEntry}
+                  mode={artSettings.mode}
                   codonEntries={codonEntries}
                   recentTrail={recentTrail}
                   strikeId={strikeId}

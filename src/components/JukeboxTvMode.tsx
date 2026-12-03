@@ -247,6 +247,7 @@ export function JukeboxTvMode({
             <g filter={filterId ? `url(#${filterId})` : undefined}>{renderResult.nodes}</g>
             <SonificationHighlight
               entry={currentEntry}
+              mode={artSettings.mode}
               codonEntries={codonEntries}
               recentTrail={recentTrail}
               strikeId={strikeId}

@@ -3,7 +3,7 @@ import type { ArtSettings, Rect, SequenceType } from '../types';
 import type { ProteinStructure3D } from '../lib/alphafold';
 import type { PlaybackEntry } from '../sonification/playbackMap';
 import { buildCelticKnotModel, renderCelticKnot } from './celticKnot';
-import { buildChordProjectionModel, renderChordProjection } from './chordProjection';
+import { buildChordPlaybackEntries, buildChordProjectionModel, renderChordProjection } from './chordProjection';
 import { buildGlyphGridModel, renderGlyphGrid } from './glyphGrid';
 import { buildHexWeaveModel, renderHexWeaveModel } from './hexWeave';
 import { buildHilbertLabyrinthModel, renderHilbertLabyrinth } from './hilbertLabyrinth';
@@ -85,6 +85,7 @@ export function renderArt(
         cx: c.x,
         cy: c.y,
         size: c.size,
+        color: c.color,
       })),
     };
   }
@@ -104,6 +105,15 @@ export function renderArt(
         cx: s.x + s.width * 0.5,
         cy: s.y + s.height * 0.5,
         size: Math.min(s.width, s.height),
+        color: s.color,
+        rectBox: {
+          x: s.x,
+          y: s.y,
+          width: s.width,
+          height: s.height,
+          radius: s.radius,
+          rotation: s.rotation,
+        },
       })),
     };
   }
@@ -123,6 +133,8 @@ export function renderArt(
         cx: w.cx,
         cy: w.cy,
         size: w.size,
+        color: w.color,
+        wedgePath: w.path,
       })),
     };
   }
@@ -135,6 +147,7 @@ export function renderArt(
       cx: t.x + t.size * 0.5,
       cy: t.y + t.size * 0.5,
       size: t.size,
+      color: t.primaryColor,
     }));
     return {
       nodes: <>{renderTruchetModel(model, settings)}</>,
@@ -155,6 +168,7 @@ export function renderArt(
       cx: c.cx,
       cy: c.cy,
       size: c.radius * 2,
+      color: c.fillColor,
     }));
     return {
       nodes: <>{renderHexWeaveModel(model, settings)}</>,
@@ -182,6 +196,7 @@ export function renderArt(
         cx: n.x,
         cy: n.y,
         size: n.size,
+        color: n.color,
       })),
     };
   }
@@ -194,6 +209,7 @@ export function renderArt(
       cx: t.x + t.size * 0.5,
       cy: t.y + t.size * 0.5,
       size: t.size,
+      color: t.colorA,
     }));
     return {
       nodes: <>{renderCelticKnot(model, settings)}</>,
@@ -214,6 +230,8 @@ export function renderArt(
       cx: c.cx,
       cy: c.cy,
       size: c.approxRadius * 1.8,
+      color: c.color,
+      polygonPoints: c.polygon.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '),
     }));
     return {
       nodes: <>{renderVoronoiCells(model, settings)}</>,
@@ -250,13 +268,7 @@ export function renderArt(
         warning: warningForStep(model.step),
         contactBadge,
       },
-      playbackEntries: model.nodes.map((n) => ({
-        seqIndex: n.index,
-        residue: n.residue,
-        cx: n.x,
-        cy: n.y,
-        size: Math.max(16, n.size),
-      })),
+      playbackEntries: buildChordPlaybackEntries(model),
     };
   }
 
@@ -267,6 +279,7 @@ export function renderArt(
     cx: t.x + t.size * 0.5,
     cy: t.y + t.size * 0.5,
     size: t.size,
+    color: model.terrainStates[t.primaryState],
   }));
   return {
     nodes: <>{renderWangMaze(model, settings)}</>,

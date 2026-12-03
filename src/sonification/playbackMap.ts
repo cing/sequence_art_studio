@@ -10,12 +10,44 @@ import { buildTruchetModel } from '../renderers/truchetTiles';
 import { buildVoronoiModel } from '../renderers/voronoiCells';
 import { buildWangMazeModel } from '../renderers/wangMaze';
 
+export interface ChordLinkGeometry {
+  /** Oriented quadratic Bezier SVG path starting from this residue toward its contacting partner */
+  d: string;
+  /** Approximate path length in SVG user units for traveling pulse dash animation */
+  length: number;
+  /** Partner residue center coordinates for sympathetic resonance halo */
+  targetX: number;
+  targetY: number;
+  color: string;
+  kind: 'disulfide' | 'salt_bridge' | 'aromatic' | 'hydrophobic' | 'spatial' | 'base_pair';
+  weight: number;
+}
+
+export interface PlaybackRectBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius: number;
+  rotation: number;
+}
+
 export interface PlaybackEntry {
   seqIndex: number;
   residue: string;
   cx: number;
   cy: number;
   size: number;
+  /** Residue accent color for geometry-native backlit flashes */
+  color?: string;
+  /** Exact SVG path for curved wedge segments (Contact Chords arc rim, Radial Bloom petals) */
+  wedgePath?: string;
+  /** Exact polygon points string "x1,y1 x2,y2 ..." (Voronoi stained glass facets) */
+  polygonPoints?: string;
+  /** Exact oriented rectangle box (Ribbon Bands segments) */
+  rectBox?: PlaybackRectBox;
+  /** Oriented 3D/biochemical contact chords originating from this residue (Contact Chords) */
+  chordLinks?: ChordLinkGeometry[];
 }
 
 export function buildPlaybackMap(

@@ -384,6 +384,34 @@ describe('renderer determinism', () => {
     expect(spatialModel.chords.length).toBe(1);
     expect(spatialModel.chords[0]).toMatchObject({ from: 0, to: 9, kind: 'disulfide' });
     expect(spatialModel.chords[0].distanceAngstrom).toBeCloseTo(3.5, 1);
+
+    // Verify renderArt attaches oriented chordLinks & wedgePath for pluck animation
+    const rendered = renderArt(
+      seq,
+      'protein',
+      rect,
+      {
+        ...settings,
+        mode: 'chord_projection',
+        chord: { showContacts: true, ringStyle: 'arc', arcOpacity: 0.6, contactSource: 'spatial_3d', distanceCutoff: 8, minSeqSep: 6 },
+      },
+      'uid-chord-pluck',
+      { structure3d },
+    );
+    expect(rendered.playbackEntries[0].wedgePath).toContain('M ');
+    expect(rendered.playbackEntries[0].chordLinks?.length).toBe(1);
+    expect(rendered.playbackEntries[0].chordLinks?.[0].kind).toBe('disulfide');
+    expect(rendered.playbackEntries[9].chordLinks?.length).toBe(1);
+
+    // Verify Voronoi, Radial Bloom, and Ribbon Bands attach their exact cell geometries
+    const voronoiOut = renderArt(seq, 'protein', rect, { ...settings, mode: 'voronoi_cells' }, 'uid-vor');
+    expect(voronoiOut.playbackEntries[0].polygonPoints?.split(' ').length).toBeGreaterThanOrEqual(3);
+
+    const radialOut = renderArt(seq, 'protein', rect, { ...settings, mode: 'radial_bloom' }, 'uid-rad');
+    expect(radialOut.playbackEntries[0].wedgePath).toContain('A ');
+
+    const ribbonOut = renderArt(seq, 'protein', rect, { ...settings, mode: 'ribbon_stripes' }, 'uid-rib');
+    expect(ribbonOut.playbackEntries[0].rectBox?.width).toBeGreaterThan(0);
   });
 
   it('renderArt returns synchronized playbackEntries matching plotted count across all 10 modes', () => {

@@ -5,6 +5,7 @@ import { contrastingTextColor, isDarkHex, mixHex } from '../lib/color-utils';
 import { resolveFontFamily } from '../lib/font-family';
 import { getStyleForSequenceSymbol } from '../lib/style-map';
 import { clamp, sampleSequence } from '../lib/utils';
+import type { ChordLinkGeometry, PlaybackEntry } from '../sonification/playbackMap';
 
 export interface ChordNode {
   index: number;
@@ -452,6 +453,120 @@ function annularWedgePath(
     `A ${rInner.toFixed(2)} ${rInner.toFixed(2)} 0 ${largeArc} 0 ${x0i.toFixed(2)} ${y0i.toFixed(2)}`,
     'Z',
   ].join(' ');
+}
+
+function approxQuadLength(
+  x0: number,
+  y0: number,
+  cx: number,
+  cy: number,
+  x1: number,
+  y1: number,
+): number {
+  const chord = Math.hypot(x1 - x0, y1 - y0);
+  const poly = Math.hypot(cx - x0, cy - y0) + Math.hypot(x1 - cx, y1 - cy);
+  return (chord + poly) * 0.5;
+}
+
+/**
+ * Builds PlaybackEntry records carrying exact oriented Bezier contact arcs & rim wedge paths
+ * so Listen Mode can pluck & send luminous energy pulses along a residue's 3D contacts.
+ */
+export function buildChordPlaybackEntries(model: ChordProjectionModel): PlaybackEntry[] {
+  const { cx, cy, outerRadius, innerRadius, ringStyle, nodes, chords } = model;
+  if (nodes.length === 0) return [];
+
+  const linksByNode: ChordLinkGeometry[][] = Array.from({ length: nodes.length }, () => []);
+
+  for (let i = 0; i < chords.length; i += 1) {
+    const chord = chords[i];
+    const a = nodes[chord.from];
+    const b = nodes[chord.to];
+    if (!a || !b) continue;
+
+    let ax: number;
+    let ay: number;
+    let bx: number;
+    let by: number;
+    let ctrlX: number;
+    let ctrlY: number;
+
+    if (ringStyle === 'helical') {
+      ax = a.x;
+      ay = a.y;
+      bx = b.x;
+      by = b.y;
+      ctrlX = ((a.x + b.x) * 0.5) * 0.72 + cx * 0.28;
+      ctrlY = ((a.y + b.y) * 0.5) * 0.72 + cy * 0.28;
+    } else {
+      ax = a.innerX;
+      ay = a.innerY;
+      bx = b.innerX;
+      by = b.innerY;
+      const pull = chord.kind === 'disulfide' ? 0.12 : 0.06;
+      ctrlX = cx + ((a.innerX + b.innerX) * 0.5 - cx) * pull;
+      ctrlY = cy + ((a.innerY + b.innerY) * 0.5 - cy) * pull;
+    }
+
+    const len = approxQuadLength(ax, ay, ctrlX, ctrlY, bx, by);
+    linksByNode[chord.from].push({
+      d: `M ${ax.toFixed(1)} ${ay.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${bx.toFixed(1)} ${by.toFixed(1)}`,
+      length: Math.max(12, len),
+      targetX: b.x,
+      targetY: b.y,
+      color: chord.color,
+      kind: chord.kind,
+      weight: chord.weight,
+    });
+    linksByNode[chord.to].push({
+      d: `M ${bx.toFixed(1)} ${by.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${ax.toFixed(1)} ${ay.toFixed(1)}`,
+      length: Math.max(12, len),
+      targetX: a.x,
+      targetY: a.y,
+      color: chord.color,
+      kind: chord.kind,
+      weight: chord.weight,
+    });
+  }
+
+  const gapAngle = 0.14;
+  const span = Math.PI * 2 - gapAngle;
+  const startAngle = -Math.PI * 0.5 + gapAngle * 0.5;
+  const segAngle = span / nodes.length;
+  const padAngle = Math.min(segAngle * 0.14, 0.008);
+
+  return nodes.map((n, idx) => {
+    const links = linksByNode[idx];
+    if (links.length > 1) {
+      links.sort((x, y) => {
+        if (x.kind === 'disulfide' && y.kind !== 'disulfide') return -1;
+        if (y.kind === 'disulfide' && x.kind !== 'disulfide') return 1;
+        return y.weight - x.weight;
+      });
+    }
+    const wedgePath =
+      ringStyle === 'arc'
+        ? annularWedgePath(
+            cx,
+            cy,
+            innerRadius,
+            outerRadius,
+            startAngle + idx * segAngle + padAngle,
+            Math.max(startAngle + idx * segAngle + padAngle + 0.002, startAngle + (idx + 1) * segAngle - padAngle),
+          )
+        : undefined;
+
+    return {
+      seqIndex: n.index,
+      residue: n.residue,
+      cx: n.x,
+      cy: n.y,
+      size: Math.max(16, n.size),
+      color: n.color,
+      wedgePath,
+      chordLinks: links.length > 0 ? links.slice(0, 7) : undefined,
+    };
+  });
 }
 
 export function renderChordProjection(model: ChordProjectionModel, settings: ArtSettings): ReactNode[] {
