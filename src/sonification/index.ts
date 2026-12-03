@@ -1,9 +1,11 @@
 export { useSonification } from './useSonification';
+export type { UseSonificationOptions } from './useSonification';
 export { SonificationHighlight } from './SonificationHighlight';
 export { buildPlaybackMap } from './playbackMap';
 export type { PlaybackEntry } from './playbackMap';
-export { deriveSequencePalette } from './sequencePalette';
+export { deriveSequencePalette, getScaleChordFrequencies } from './sequencePalette';
 export type { SequencePalette } from './sequencePalette';
-export { DrumEngine } from './drumEngine';
 export { buildDrumPattern, euclideanRhythm } from './drumPatterns';
-export type { DrumVoice, DrumStep, DrumPattern } from './drumPatterns';
+export type { DrumPattern, DrumStep, DrumVoice } from './drumPatterns';
+export { JUKEBOX_SCENES, applyJukeboxScene, pickNextIndex } from './jukebox';
+export type { JukeboxScene } from './jukebox';
