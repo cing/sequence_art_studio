@@ -1,12 +1,13 @@
 import type { ArtMode } from '../types';
+import { mixHex, resolveHighlightColors, type HighlightTheme } from '../lib/color-utils';
 import type { PlaybackEntry } from './playbackMap';
 import type { DrumVoice } from './drumPatterns';
 
-const DRUM_COLORS: Record<DrumVoice, string> = {
-  kick: '#ff5d6c',
-  snare: '#4cc9f0',
-  closedHH: '#ffd166',
-  openHH: '#c77dff',
+const DRUM_VOICE_INDEX: Record<DrumVoice, 0 | 1 | 2 | 3> = {
+  kick: 0,
+  snare: 1,
+  closedHH: 2,
+  openHH: 3,
 };
 
 const DRUM_OFFSETS: [number, number][] = [
@@ -19,6 +20,7 @@ const DRUM_OFFSETS: [number, number][] = [
 interface Props {
   entry: PlaybackEntry | null;
   mode?: ArtMode;
+  paletteColors?: readonly string[];
   codonEntries?: PlaybackEntry[] | null;
   recentTrail?: PlaybackEntry[];
   strikeId?: number;
@@ -47,6 +49,7 @@ function diamondPoints(cx: number, cy: number, radius: number): string {
 
 interface EffectProps {
   e: PlaybackEntry;
+  theme: HighlightTheme;
   isPrimary: boolean;
   darkCanvas: boolean;
   strikeId: number;
@@ -57,10 +60,8 @@ interface EffectProps {
  * Contact Chords: illuminates the exact rim wedge/bead, plucks every incident 3D contact chord
  * with a glowing halo + traveling Bezier comet pulse, and resonates each 3D partner residue.
  */
-function ChordPluckEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
+function ChordPluckEffect({ e, theme, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
   const r = Math.max(7, e.size * 0.48);
-  const strokeColor = darkCanvas ? '#fffaf2' : '#c23b26';
-  const accentFill = darkCanvas ? '#fff8ec' : '#c23b26';
   const dur = `${Math.max(0.32, durationSec).toFixed(2)}s`;
   const pulseDur = `${Math.max(0.38, Math.min(0.95, durationSec * 1.35)).toFixed(2)}s`;
   const links = e.chordLinks ?? [];
@@ -70,8 +71,13 @@ function ChordPluckEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
       {/* Plucked 3D/biochemical contact chords shooting luminous signals to partner residues */}
       {links.map((link, idx) => {
         const isDisulfide = link.kind === 'disulfide';
-        const glowColor = isDisulfide ? '#ffd166' : link.color || strokeColor;
-        const coreColor = isDisulfide ? '#fff3b0' : darkCanvas ? '#fffdf8' : link.color || '#c23b26';
+        const baseChordColor = isDisulfide ? '#e5b23a' : link.color || theme.stroke;
+        const glowColor = darkCanvas
+          ? mixHex(baseChordColor, '#ffffff', isDisulfide ? 0.28 : 0.22)
+          : mixHex(baseChordColor, '#171614', isDisulfide ? 0.14 : 0.18);
+        const coreColor = darkCanvas
+          ? mixHex(baseChordColor, '#ffffff', 0.78)
+          : mixHex(baseChordColor, '#171614', 0.42);
         const baseW = Math.max(1.8, (isDisulfide ? 3.4 : 2.3) * Math.min(1.4, link.weight));
         const pulseLen = Math.max(18, Math.min(88, link.length * 0.34));
         const dashGap = link.length + pulseLen + 10;
@@ -112,7 +118,7 @@ function ChordPluckEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
               strokeLinecap="round"
               strokeDasharray={`${pulseLen.toFixed(1)} ${dashGap.toFixed(1)}`}
               strokeDashoffset={pulseLen.toFixed(1)}
-              strokeOpacity={isPrimary ? 0.98 : 0.65}
+              strokeOpacity={isPrimary ? 0.96 : 0.65}
             >
               <animate
                 attributeName="stroke-dashoffset"
@@ -123,7 +129,7 @@ function ChordPluckEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
               />
               <animate
                 attributeName="stroke-opacity"
-                values="0.98;0.95;0"
+                values="0.96;0.92;0"
                 keyTimes="0;0.72;1"
                 dur={pulseDur}
                 fill="freeze"
@@ -163,9 +169,9 @@ function ChordPluckEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
       {e.wedgePath ? (
         <path
           d={e.wedgePath}
-          fill={accentFill}
+          fill={theme.fill}
           fillOpacity={isPrimary ? 0.75 : 0.45}
-          stroke={strokeColor}
+          stroke={theme.stroke}
           strokeWidth={1.8}
         >
           <animate
@@ -181,9 +187,9 @@ function ChordPluckEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
           cx={e.cx}
           cy={e.cy}
           r={r * 1.1}
-          fill={accentFill}
-          fillOpacity={isPrimary ? 0.45 : 0.24}
-          stroke={strokeColor}
+          fill={theme.fill}
+          fillOpacity={isPrimary ? 0.48 : 0.24}
+          stroke={theme.stroke}
           strokeWidth={Math.max(1.6, r * 0.16)}
         >
           <animate attributeName="r" from={`${(r * 1.4).toFixed(1)}`} to={`${(r * 0.95).toFixed(1)}`} dur={dur} fill="freeze" />
@@ -191,13 +197,13 @@ function ChordPluckEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
         </circle>
       )}
 
-      {/* Subtle rim focus spark */}
+      {/* Subtle complementary rim focus spark */}
       <circle
         cx={e.cx}
         cy={e.cy}
         r={Math.max(4, r * 0.6)}
         fill="none"
-        stroke={strokeColor}
+        stroke={theme.stroke}
         strokeWidth={1.8}
         strokeOpacity={isPrimary ? 0.95 : 0.6}
       >
@@ -212,13 +218,11 @@ function ChordPluckEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
  * Voronoi Glass: backlights the exact convex stained-glass shard from within and sends
  * an expanding crystalline polygon echo outward.
  */
-function VoronoiFacetEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
-  const strokeColor = darkCanvas ? '#fffaf2' : '#c23b26';
-  const fillColor = darkCanvas ? '#fffaf2' : '#ffffff';
+function VoronoiFacetEffect({ e, theme, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
   const dur = `${Math.max(0.3, durationSec).toFixed(2)}s`;
 
   if (!e.polygonPoints) {
-    return <DefaultRippleEffect e={e} isPrimary={isPrimary} darkCanvas={darkCanvas} strikeId={strikeId} durationSec={durationSec} />;
+    return <DefaultRippleEffect e={e} theme={theme} isPrimary={isPrimary} darkCanvas={darkCanvas} strikeId={strikeId} durationSec={durationSec} />;
   }
 
   return (
@@ -238,7 +242,7 @@ function VoronoiFacetEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }:
             points={e.polygonPoints}
             transform={`translate(${(-e.cx).toFixed(1)} ${(-e.cy).toFixed(1)})`}
             fill="none"
-            stroke={strokeColor}
+            stroke={theme.stroke}
             strokeWidth={2.2}
             strokeLinejoin="round"
           >
@@ -250,9 +254,9 @@ function VoronoiFacetEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }:
       {/* Backlit glass shard flash */}
       <polygon
         points={e.polygonPoints}
-        fill={fillColor}
+        fill={theme.fill}
         fillOpacity={isPrimary ? 0.48 : 0.25}
-        stroke={strokeColor}
+        stroke={theme.stroke}
         strokeWidth={2.4}
         strokeLinejoin="round"
       >
@@ -271,10 +275,8 @@ function VoronoiFacetEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }:
 /**
  * Hex Weave: illuminates the exact honeycomb hexagon and radiates an expanding hexagonal wave.
  */
-function HexWaveEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
+function HexWaveEffect({ e, theme, isPrimary, strikeId, durationSec }: EffectProps) {
   const r = Math.max(8, e.size * 0.5);
-  const strokeColor = darkCanvas ? '#fffaf2' : '#c23b26';
-  const fillRgb = darkCanvas ? '255, 250, 242' : '194, 59, 38';
   const dur = `${Math.max(0.3, durationSec).toFixed(2)}s`;
   const innerHex = hexPolygonPoints(e.cx, e.cy, r);
   const outerHex = hexPolygonPoints(0, 0, r);
@@ -285,7 +287,7 @@ function HexWaveEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: Effe
         <polygon
           points={outerHex}
           fill="none"
-          stroke={strokeColor}
+          stroke={theme.stroke}
           strokeWidth={Math.max(1.8, r * 0.14)}
           strokeLinejoin="round"
         >
@@ -295,12 +297,13 @@ function HexWaveEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: Effe
       </g>
       <polygon
         points={innerHex}
-        fill={`rgba(${fillRgb}, ${isPrimary ? 0.36 : 0.2})`}
-        stroke={strokeColor}
+        fill={theme.fill}
+        fillOpacity={isPrimary ? 0.42 : 0.22}
+        stroke={theme.stroke}
         strokeWidth={Math.max(1.8, r * 0.12)}
         strokeLinejoin="round"
       >
-        <animate attributeName="fill-opacity" from="1" to="0.22" dur={dur} fill="freeze" />
+        <animate attributeName="fill-opacity" from={isPrimary ? '0.52' : '0.28'} to="0.14" dur={dur} fill="freeze" />
       </polygon>
     </g>
   );
@@ -309,10 +312,8 @@ function HexWaveEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: Effe
 /**
  * Hilbert Labyrinth: rounded corridor beacon + glowing junction diamond aligned with the orthogonal maze.
  */
-function HilbertConduitEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
+function HilbertConduitEffect({ e, theme, isPrimary, strikeId, durationSec }: EffectProps) {
   const half = Math.max(7, e.size * 0.5);
-  const strokeColor = darkCanvas ? '#fffaf2' : '#c23b26';
-  const fillRgb = darkCanvas ? '255, 250, 242' : '194, 59, 38';
   const dur = `${Math.max(0.28, durationSec).toFixed(2)}s`;
 
   return (
@@ -325,7 +326,7 @@ function HilbertConduitEffect({ e, isPrimary, darkCanvas, strikeId, durationSec 
           height={half * 2}
           rx={half * 0.34}
           fill="none"
-          stroke={strokeColor}
+          stroke={theme.stroke}
           strokeWidth={Math.max(2, half * 0.16)}
         >
           <animateTransform attributeName="transform" type="scale" from="0.9" to="1.95" dur={dur} fill="freeze" />
@@ -338,15 +339,16 @@ function HilbertConduitEffect({ e, isPrimary, darkCanvas, strikeId, durationSec 
         width={half * 2}
         height={half * 2}
         rx={half * 0.34}
-        fill={`rgba(${fillRgb}, ${isPrimary ? 0.34 : 0.18})`}
-        stroke={strokeColor}
+        fill={theme.fill}
+        fillOpacity={isPrimary ? 0.38 : 0.2}
+        stroke={theme.stroke}
         strokeWidth={Math.max(1.6, half * 0.14)}
       >
-        <animate attributeName="fill-opacity" from="1" to="0.2" dur={dur} fill="freeze" />
+        <animate attributeName="fill-opacity" from={isPrimary ? '0.5' : '0.26'} to="0.14" dur={dur} fill="freeze" />
       </rect>
       <polygon
         points={diamondPoints(e.cx, e.cy, half * 0.42)}
-        fill={strokeColor}
+        fill={theme.stroke}
         opacity={isPrimary ? 0.95 : 0.65}
       />
     </g>
@@ -356,10 +358,8 @@ function HilbertConduitEffect({ e, isPrimary, darkCanvas, strikeId, durationSec 
 /**
  * Celtic Knotwork: interlaced 45° diagonal ribbon shimmer + rotated double-diamond filigree bloom.
  */
-function CelticKnotEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
+function CelticKnotEffect({ e, theme, isPrimary, strikeId, durationSec }: EffectProps) {
   const r = Math.max(9, e.size * 0.56);
-  const strokeColor = darkCanvas ? '#fff7e6' : '#c23b26';
-  const goldAccent = darkCanvas ? '#ffd166' : '#a83220';
   const dur = `${Math.max(0.32, durationSec).toFixed(2)}s`;
   const cross = r * 0.72;
 
@@ -370,7 +370,7 @@ function CelticKnotEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
         <polygon
           points={diamondPoints(0, 0, r)}
           fill="none"
-          stroke={goldAccent}
+          stroke={theme.accent}
           strokeWidth={Math.max(2, r * 0.14)}
           strokeLinejoin="round"
         >
@@ -385,7 +385,7 @@ function CelticKnotEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
         y1={e.cy - cross}
         x2={e.cx + cross}
         y2={e.cy + cross}
-        stroke={strokeColor}
+        stroke={theme.stroke}
         strokeWidth={Math.max(2.4, r * 0.2)}
         strokeLinecap="round"
       >
@@ -396,7 +396,7 @@ function CelticKnotEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
         y1={e.cy - cross}
         x2={e.cx - cross}
         y2={e.cy + cross}
-        stroke={goldAccent}
+        stroke={theme.accent}
         strokeWidth={Math.max(2.4, r * 0.2)}
         strokeLinecap="round"
       >
@@ -407,7 +407,7 @@ function CelticKnotEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
       <polygon
         points={diamondPoints(e.cx, e.cy, r * 0.78)}
         fill="none"
-        stroke={strokeColor}
+        stroke={theme.stroke}
         strokeWidth={Math.max(1.6, r * 0.12)}
         strokeOpacity={isPrimary ? 0.92 : 0.6}
       />
@@ -418,9 +418,7 @@ function CelticKnotEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
 /**
  * Radial Bloom: flashes the exact curved petal wedge itself and emits a soft radial flare.
  */
-function RadialPetalEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
-  const strokeColor = darkCanvas ? '#fffaf2' : '#c23b26';
-  const fillColor = darkCanvas ? '#fffaf2' : '#ffffff';
+function RadialPetalEffect({ e, theme, isPrimary, strikeId, durationSec }: EffectProps) {
   const r = Math.max(7, e.size * 0.48);
   const dur = `${Math.max(0.3, durationSec).toFixed(2)}s`;
 
@@ -429,9 +427,9 @@ function RadialPetalEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: 
       {e.wedgePath ? (
         <path
           d={e.wedgePath}
-          fill={fillColor}
+          fill={theme.fill}
           fillOpacity={isPrimary ? 0.52 : 0.28}
-          stroke={strokeColor}
+          stroke={theme.stroke}
           strokeWidth={2.2}
           strokeLinejoin="round"
         >
@@ -449,7 +447,7 @@ function RadialPetalEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: 
         cy={e.cy}
         r={r * 0.6}
         fill="none"
-        stroke={strokeColor}
+        stroke={theme.stroke}
         strokeWidth={2}
       >
         <animate attributeName="r" from={`${(r * 0.5).toFixed(1)}`} to={`${(r * 2.1).toFixed(1)}`} dur={dur} fill="freeze" />
@@ -462,13 +460,11 @@ function RadialPetalEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: 
 /**
  * Ribbon Bands: illuminates the exact tilted capsule segment and sends a horizontal crest shimmer.
  */
-function RibbonWaveEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
-  const strokeColor = darkCanvas ? '#fffaf2' : '#c23b26';
-  const fillColor = darkCanvas ? '#fffaf2' : '#ffffff';
+function RibbonWaveEffect({ e, theme, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
   const dur = `${Math.max(0.28, durationSec).toFixed(2)}s`;
 
   if (!e.rectBox) {
-    return <DefaultRippleEffect e={e} isPrimary={isPrimary} darkCanvas={darkCanvas} strikeId={strikeId} durationSec={durationSec} />;
+    return <DefaultRippleEffect e={e} theme={theme} isPrimary={isPrimary} darkCanvas={darkCanvas} strikeId={strikeId} durationSec={durationSec} />;
   }
 
   const { x, y, width, height, radius, rotation } = e.rectBox;
@@ -484,7 +480,7 @@ function RibbonWaveEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
         height={height * 1.24}
         rx={radius}
         fill="none"
-        stroke={strokeColor}
+        stroke={theme.stroke}
         strokeWidth={2}
       >
         <animate attributeName="x" from={`${x.toFixed(1)}`} to={`${(x - width * 0.75).toFixed(1)}`} dur={dur} fill="freeze" />
@@ -498,9 +494,9 @@ function RibbonWaveEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
         width={width}
         height={height}
         rx={radius}
-        fill={fillColor}
+        fill={theme.fill}
         fillOpacity={isPrimary ? 0.5 : 0.26}
-        stroke={strokeColor}
+        stroke={theme.stroke}
         strokeWidth={1.8}
       >
         <animate attributeName="fill-opacity" from={isPrimary ? '0.62' : '0.32'} to="0.16" dur={dur} fill="freeze" />
@@ -512,9 +508,8 @@ function RibbonWaveEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
 /**
  * Truchet Mosaic: twin opposing quarter-arcs orbiting open around the active tile center.
  */
-function TruchetArcEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
+function TruchetArcEffect({ e, theme, isPrimary, strikeId, durationSec }: EffectProps) {
   const r = Math.max(9, e.size * 0.5);
-  const strokeColor = darkCanvas ? '#fffaf2' : '#c23b26';
   const dur = `${Math.max(0.3, durationSec).toFixed(2)}s`;
   const arcR = r * 0.85;
   const arc1 = `M ${(-arcR).toFixed(1)} 0 A ${arcR.toFixed(1)} ${arcR.toFixed(1)} 0 0 1 0 ${(-arcR).toFixed(1)}`;
@@ -527,10 +522,10 @@ function TruchetArcEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
           <animateTransform attributeName="transform" type="rotate" from="0" to="90" dur={dur} fill="freeze" />
           <g>
             <animateTransform attributeName="transform" type="scale" from="0.9" to="1.95" dur={dur} fill="freeze" />
-            <path d={arc1} fill="none" stroke={strokeColor} strokeWidth={Math.max(2.4, r * 0.22)} strokeLinecap="round">
+            <path d={arc1} fill="none" stroke={theme.stroke} strokeWidth={Math.max(2.4, r * 0.22)} strokeLinecap="round">
               <animate attributeName="stroke-opacity" from={isPrimary ? '0.95' : '0.6'} to="0" dur={dur} fill="freeze" />
             </path>
-            <path d={arc2} fill="none" stroke={strokeColor} strokeWidth={Math.max(2.4, r * 0.22)} strokeLinecap="round">
+            <path d={arc2} fill="none" stroke={theme.accent} strokeWidth={Math.max(2.4, r * 0.22)} strokeLinecap="round">
               <animate attributeName="stroke-opacity" from={isPrimary ? '0.95' : '0.6'} to="0" dur={dur} fill="freeze" />
             </path>
           </g>
@@ -541,7 +536,7 @@ function TruchetArcEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
         cy={e.cy}
         r={r * 0.55}
         fill="none"
-        stroke={strokeColor}
+        stroke={theme.stroke}
         strokeWidth={Math.max(1.6, r * 0.12)}
         strokeOpacity={isPrimary ? 0.9 : 0.6}
       />
@@ -552,10 +547,8 @@ function TruchetArcEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: E
 /**
  * Wang Tiles: crisp architectural tile frame with 4 corner-matched registration beacons pulsing outward.
  */
-function WangTileEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
+function WangTileEffect({ e, theme, isPrimary, strikeId, durationSec }: EffectProps) {
   const half = Math.max(8, e.size * 0.48);
-  const strokeColor = darkCanvas ? '#fffaf2' : '#c23b26';
-  const fillRgb = darkCanvas ? '255, 250, 242' : '194, 59, 38';
   const dur = `${Math.max(0.3, durationSec).toFixed(2)}s`;
   const dotR = Math.max(2.6, half * 0.16);
   const corners: [number, number][] = [
@@ -572,11 +565,12 @@ function WangTileEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: Eff
         y={e.cy - half}
         width={half * 2}
         height={half * 2}
-        fill={`rgba(${fillRgb}, ${isPrimary ? 0.28 : 0.16})`}
-        stroke={strokeColor}
+        fill={theme.fill}
+        fillOpacity={isPrimary ? 0.34 : 0.18}
+        stroke={theme.stroke}
         strokeWidth={Math.max(1.8, half * 0.12)}
       >
-        <animate attributeName="fill-opacity" from="1" to="0.18" dur={dur} fill="freeze" />
+        <animate attributeName="fill-opacity" from={isPrimary ? '0.48' : '0.24'} to="0.12" dur={dur} fill="freeze" />
       </rect>
       {corners.map(([dx, dy], idx) => (
         <circle
@@ -584,7 +578,7 @@ function WangTileEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: Eff
           cx={e.cx + dx}
           cy={e.cy + dy}
           r={dotR}
-          fill={strokeColor}
+          fill={idx % 2 === 0 ? theme.stroke : theme.accent}
         >
           <animate attributeName="r" from={`${(dotR * 1.9).toFixed(1)}`} to={`${(dotR * 0.65).toFixed(1)}`} dur={dur} fill="freeze" />
           <animate attributeName="opacity" from="0.96" to="0.25" dur={dur} fill="freeze" />
@@ -597,11 +591,9 @@ function WangTileEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: Eff
 /**
  * Glyph Matrix: archival printmaker's corner crop brackets snapping tightly around the struck symbol.
  */
-function GlyphBracketEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
+function GlyphBracketEffect({ e, theme, isPrimary, strikeId, durationSec }: EffectProps) {
   const half = Math.max(8, e.size * 0.52);
   const arm = Math.max(4, half * 0.46);
-  const strokeColor = darkCanvas ? '#fffaf2' : '#c23b26';
-  const fillRgb = darkCanvas ? '255, 250, 242' : '194, 59, 38';
   const dur = `${Math.max(0.28, durationSec).toFixed(2)}s`;
   const sw = Math.max(2, half * 0.14);
 
@@ -618,12 +610,13 @@ function GlyphBracketEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }:
         cx={e.cx}
         cy={e.cy}
         r={half * 0.85}
-        fill={`rgba(${fillRgb}, ${isPrimary ? 0.3 : 0.16})`}
+        fill={theme.fill}
+        fillOpacity={isPrimary ? 0.36 : 0.18}
       >
-        <animate attributeName="opacity" from="1" to="0.16" dur={dur} fill="freeze" />
+        <animate attributeName="fill-opacity" from={isPrimary ? '0.46' : '0.24'} to="0.12" dur={dur} fill="freeze" />
       </circle>
       <g transform={`translate(${e.cx.toFixed(1)} ${e.cy.toFixed(1)})`}>
-        <path d={bracketPath} fill="none" stroke={strokeColor} strokeWidth={sw} strokeLinecap="square">
+        <path d={bracketPath} fill="none" stroke={theme.stroke} strokeWidth={sw} strokeLinecap="square">
           <animateTransform attributeName="transform" type="scale" from="1.45" to="1" dur={dur} fill="freeze" />
         </path>
       </g>
@@ -631,10 +624,8 @@ function GlyphBracketEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }:
   );
 }
 
-function DefaultRippleEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }: EffectProps) {
+function DefaultRippleEffect({ e, theme, isPrimary, strikeId, durationSec }: EffectProps) {
   const r = Math.max(8, e.size * 0.56);
-  const strokeColor = darkCanvas ? '#fffaf2' : '#c23b26';
-  const fillRgb = darkCanvas ? '255, 250, 242' : '194, 59, 38';
   const dur = `${Math.max(0.28, durationSec).toFixed(2)}s`;
 
   return (
@@ -644,7 +635,7 @@ function DefaultRippleEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }
         cy={e.cy}
         r={r * 0.8}
         fill="none"
-        stroke={strokeColor}
+        stroke={theme.stroke}
         strokeWidth={Math.max(2, r * 0.16)}
         strokeOpacity={isPrimary ? 0.92 : 0.6}
       >
@@ -652,15 +643,15 @@ function DefaultRippleEffect({ e, isPrimary, darkCanvas, strikeId, durationSec }
         <animate attributeName="stroke-opacity" from={isPrimary ? '0.92' : '0.6'} to="0" dur={dur} fill="freeze" />
         <animate attributeName="stroke-width" from={`${Math.max(2.2, r * 0.18)}`} to="0.6" dur={dur} fill="freeze" />
       </circle>
-      <circle cx={e.cx} cy={e.cy} r={r * 1.05} fill={`rgba(${fillRgb}, ${isPrimary ? 0.34 : 0.18})`}>
-        <animate attributeName="opacity" from="1" to="0.22" dur={dur} fill="freeze" />
+      <circle cx={e.cx} cy={e.cy} r={r * 1.05} fill={theme.fill} fillOpacity={isPrimary ? 0.38 : 0.2}>
+        <animate attributeName="fill-opacity" from={isPrimary ? '0.48' : '0.24'} to="0.14" dur={dur} fill="freeze" />
       </circle>
       <circle
         cx={e.cx}
         cy={e.cy}
         r={r}
         fill="none"
-        stroke={strokeColor}
+        stroke={theme.stroke}
         strokeWidth={Math.max(1.8, r * 0.13)}
         strokeOpacity={isPrimary ? 0.95 : 0.65}
       />
@@ -698,6 +689,7 @@ function ModeStrikeEffect(props: EffectProps & { mode?: ArtMode }) {
 export function SonificationHighlight({
   entry,
   mode,
+  paletteColors = [],
   codonEntries,
   recentTrail = [],
   strikeId = 0,
@@ -709,16 +701,16 @@ export function SonificationHighlight({
 
   const entries = codonEntries ?? [entry];
   const primaryEntry = entries[0];
+  const primaryTheme = resolveHighlightColors(primaryEntry.color, paletteColors, darkCanvas);
   const r = Math.max(8, primaryEntry.size * 0.56);
   const dotRadius = Math.max(2.4, r * 0.15);
   const dotDist = r * 0.48;
-  const trailStroke = darkCanvas ? 'rgba(255, 250, 242,' : 'rgba(194, 59, 38,';
   const isChordMode = mode === 'chord_projection';
   const isHilbertMode = mode === 'hilbert_labyrinth';
 
   return (
     <g pointerEvents="none" className="sonify-highlight" data-export-ignore="true">
-      {/* Mode-aware trail: crisp conduit glow for Hilbert, subtle rim breadcrumbs for Chords, delicate comet otherwise */}
+      {/* Mode-aware trail harmonized with the active artwork's ink palette */}
       {recentTrail.length > 1
         ? recentTrail.slice(0, -1).map((prev, idx) => {
             const next = recentTrail[idx + 1];
@@ -732,12 +724,13 @@ export function SonificationHighlight({
                   cx={prev.cx}
                   cy={prev.cy}
                   r={prevR}
-                  fill={`${trailStroke} ${(progress * 0.42).toFixed(2)})`}
+                  fill={primaryTheme.trail}
+                  fillOpacity={Number((progress * 0.45).toFixed(2))}
                 />
               );
             }
 
-            const lineOpacity = (progress * (isHilbertMode ? 0.72 : 0.36)).toFixed(2);
+            const lineOpacity = Number((progress * (isHilbertMode ? 0.72 : 0.36)).toFixed(2));
             const lineWidth = Math.max(1.4, r * (isHilbertMode ? 0.24 : 0.09) * progress);
             return (
               <g key={`trail-${prev.seqIndex}-${idx}`}>
@@ -746,7 +739,8 @@ export function SonificationHighlight({
                   y1={prev.cy}
                   x2={next.cx}
                   y2={next.cy}
-                  stroke={`${trailStroke} ${lineOpacity})`}
+                  stroke={primaryTheme.trail}
+                  strokeOpacity={lineOpacity}
                   strokeWidth={lineWidth}
                   strokeLinecap="round"
                 />
@@ -754,38 +748,44 @@ export function SonificationHighlight({
                   cx={prev.cx}
                   cy={prev.cy}
                   r={prevR}
-                  fill={`${trailStroke} ${(progress * (isHilbertMode ? 0.52 : 0.32)).toFixed(2)})`}
+                  fill={primaryTheme.trail}
+                  fillOpacity={Number((progress * (isHilbertMode ? 0.52 : 0.32)).toFixed(2))}
                 />
               </g>
             );
           })
         : null}
 
-      {/* Geometry-native strike animation tailored to the active visualization method */}
-      {entries.map((e, i) => (
-        <ModeStrikeEffect
-          key={`mode-strike-${mode ?? 'default'}-${strikeId}-${e.seqIndex}-${i}`}
-          mode={mode}
-          e={e}
-          isPrimary={i === 0}
-          darkCanvas={darkCanvas}
-          strikeId={strikeId}
-          durationSec={strikeDuration}
-        />
-      ))}
+      {/* Geometry-native strike animation with per-glyph complementary palette colors */}
+      {entries.map((e, i) => {
+        const entryTheme = i === 0 ? primaryTheme : resolveHighlightColors(e.color, paletteColors, darkCanvas);
+        return (
+          <ModeStrikeEffect
+            key={`mode-strike-${mode ?? 'default'}-${strikeId}-${e.seqIndex}-${i}`}
+            mode={mode}
+            e={e}
+            theme={entryTheme}
+            isPrimary={i === 0}
+            darkCanvas={darkCanvas}
+            strikeId={strikeId}
+            durationSec={strikeDuration}
+          />
+        );
+      })}
 
-      {/* Drum hit accents on percussion strikes */}
+      {/* Palette-harmonized drum hit accents on percussion strikes */}
       {drumHits &&
         drumHits.map((voice, i) => {
           const offset = DRUM_OFFSETS[i % DRUM_OFFSETS.length];
+          const drumColor = primaryTheme.drumPalette[DRUM_VOICE_INDEX[voice]];
           return (
             <circle
               key={`drum-${strikeId}-${voice}-${i}`}
               cx={primaryEntry.cx + offset[0] * dotDist}
               cy={primaryEntry.cy + offset[1] * dotDist}
               r={dotRadius}
-              fill={DRUM_COLORS[voice]}
-              opacity={0.92}
+              fill={drumColor}
+              opacity={0.9}
             >
               <animate
                 attributeName="r"
@@ -793,7 +793,7 @@ export function SonificationHighlight({
                 dur="0.28s"
                 fill="freeze"
               />
-              <animate attributeName="opacity" values="0.95;0" dur="0.28s" fill="freeze" />
+              <animate attributeName="opacity" values="0.92;0" dur="0.28s" fill="freeze" />
             </circle>
           );
         })}

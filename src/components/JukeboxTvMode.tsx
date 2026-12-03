@@ -248,6 +248,7 @@ export function JukeboxTvMode({
             <SonificationHighlight
               entry={currentEntry}
               mode={artSettings.mode}
+              paletteColors={shaderColors}
               codonEntries={codonEntries}
               recentTrail={recentTrail}
               strikeId={strikeId}
