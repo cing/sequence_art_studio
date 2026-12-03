@@ -1,12 +1,14 @@
-import { jsPDF } from 'jspdf';
-import { svg2pdf } from 'svg2pdf.js';
 import { downloadBlob } from '../lib/utils';
 
-function cloneForExport(svg: SVGSVGElement, includeLegend: boolean): SVGSVGElement {
+export function cloneForExport(svg: SVGSVGElement, includeLegend: boolean): SVGSVGElement {
   const clone = svg.cloneNode(true) as SVGSVGElement;
   if (!includeLegend) {
     clone.querySelector('[data-legend="true"]')?.remove();
   }
+  // Strip interactive handles and live sonification overlays so exported art stays pristine
+  clone.querySelectorAll('[data-export-ignore="true"], .sonify-highlight').forEach((node) => {
+    node.remove();
+  });
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
   return clone;
@@ -80,6 +82,9 @@ export async function exportPdf(
   widthIn: number,
   heightIn: number,
 ): Promise<void> {
+  // Dynamically load PDF dependencies on demand to keep initial app bundle lean
+  const [{ jsPDF }, { svg2pdf }] = await Promise.all([import('jspdf'), import('svg2pdf.js')]);
+
   const clonedSvg = cloneForExport(svg, includeLegend);
   const mode = clonedSvg.getAttribute('data-art-mode');
 
