@@ -19,6 +19,7 @@ export {
   JUKEBOX_SCENES,
   MOOD_CYCLE_ORDER,
   MOOD_TEMPO_LADDER,
+  MOOD_TRANSITION_GRAPH,
   applyJukeboxScene,
   generateRemixScene,
   getTrackBaseBpm,

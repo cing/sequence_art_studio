@@ -367,8 +367,7 @@ export function generateRemixScene(
 export type MoodCycleSetting = 'off' | 'per_track' | '60' | '120' | '180';
 
 /**
- * All 8 musical styles strictly ordered from slowest/most atmospheric (0.72x)
- * to highest energy/fastest (1.10x), so stepping along the ladder never causes a tempo cliff.
+ * All 8 musical styles ordered from lowest energy/tempo (0.72x) to highest energy/tempo (1.10x).
  */
 export const MOOD_TEMPO_LADDER: SonificationMood[] = [
   'ambient',
@@ -382,24 +381,46 @@ export const MOOD_TEMPO_LADDER: SonificationMood[] = [
 ];
 
 /**
- * Continuous DJ energy wave (ping-pong up to peak energy, then gently back down)
- * so cycling through moods forever ramps smoothly with <= ~8% BPM delta per transition.
+ * Curated sonic-affinity transition graph grouping styles by both tempo AND texture
+ * (ethereal/drumless -> warm organic groove -> electronic drive).
+ * Prevents jarring timbre/rhythm shocks such as Minimal -> Neon Synthwave or Ambient -> Pulse.
+ */
+export const MOOD_TRANSITION_GRAPH: Record<SonificationMood, readonly SonificationMood[]> = {
+  ambient: ['crystalline_harp', 'lofi_jazz', 'minimal'],
+  crystalline_harp: ['ambient', 'lofi_jazz', 'minimal'],
+  lofi_jazz: ['ambient', 'crystalline_harp', 'minimal', 'downtempo'],
+  minimal: ['crystalline_harp', 'lofi_jazz', 'downtempo', 'marimba_polyrhythm'],
+  downtempo: ['lofi_jazz', 'minimal', 'marimba_polyrhythm', 'pulse', 'synthwave'],
+  marimba_polyrhythm: ['minimal', 'downtempo', 'pulse'],
+  pulse: ['downtempo', 'marimba_polyrhythm', 'synthwave'],
+  synthwave: ['pulse', 'downtempo'],
+};
+
+const MOOD_ENERGY_RANK: Record<SonificationMood, number> = {
+  ambient: 0,
+  crystalline_harp: 1,
+  lofi_jazz: 2,
+  minimal: 3,
+  downtempo: 4,
+  marimba_polyrhythm: 5,
+  synthwave: 6,
+  pulse: 7,
+};
+
+/**
+ * Continuous DJ energy wave cycle for reference / fallback ordering.
  */
 export const MOOD_CYCLE_ORDER: SonificationMood[] = [
   'downtempo',
   'marimba_polyrhythm',
-  'synthwave',
   'pulse',
   'synthwave',
-  'marimba_polyrhythm',
   'downtempo',
-  'minimal',
   'lofi_jazz',
+  'minimal',
   'crystalline_harp',
   'ambient',
-  'crystalline_harp',
   'lofi_jazz',
-  'minimal',
 ];
 
 export interface MoodStepResult {
@@ -408,54 +429,84 @@ export interface MoodStepResult {
 }
 
 /**
- * Advances to the next musical mood smoothly along the tempo ladder (ramping up to peak energy,
- * then back down to chill) with no large tempo jumps — even when shuffle is enabled.
+ * Semi-random, musically logical mood progression on MOOD_TRANSITION_GRAPH:
+ * - Strictly chooses from sonically & rhythmically compatible neighbors (never jumping
+ *   from minimal/ambient/harp directly into synthwave or pulse).
+ * - Biases gently along an energy wave (ramping up toward electronic peak, then cooling back
+ *   down through warm groove into ethereal chill) while penalizing recently played styles
+ *   so transitions feel organic, varied, and cohesive.
  */
 export function pickNextMoodInWave(
   current: SonificationMood,
   direction: 1 | -1,
   shuffle: boolean,
   seedStep: number,
+  recentMoods: readonly SonificationMood[] = [],
 ): MoodStepResult {
-  const ladderLen = MOOD_TEMPO_LADDER.length;
-  const idx = Math.max(0, MOOD_TEMPO_LADDER.indexOf(current));
+  const neighbors = MOOD_TRANSITION_GRAPH[current] ?? MOOD_TEMPO_LADDER.filter((m) => m !== current);
+  const curRank = MOOD_ENERGY_RANK[current] ?? 4;
 
   let dir: 1 | -1 = direction;
-  if (idx >= ladderLen - 1) dir = -1;
-  else if (idx <= 0) dir = 1;
+  if (curRank >= 6) dir = -1;
+  else if (curRank <= 1) dir = 1;
 
-  // In shuffle mode, occasionally take a 2-slot step (still gentle) or reverse gently mid-wave
-  let stepSize = 1;
-  if (shuffle) {
-    const hash = Math.abs((seedStep * 2654435761) | 0) % 10;
-    if (hash >= 7 && idx + dir * 2 >= 0 && idx + dir * 2 < ladderLen) {
-      stepSize = 2;
-    } else if (hash === 0 && idx > 1 && idx < ladderLen - 2) {
-      dir = (dir * -1) as 1 | -1;
+  // Score each compatible neighbor by wave direction alignment + freshness (avoiding A -> B -> A)
+  const scored = neighbors.map((candidate) => {
+    const candRank = MOOD_ENERGY_RANK[candidate] ?? 4;
+    const rankDelta = candRank - curRank;
+    const movesWithWave = rankDelta * dir > 0;
+
+    // Strong penalty for the immediate previous mood, softer penalty for older recents
+    const lastIdx = recentMoods.lastIndexOf(candidate);
+    const recencyDistance = lastIdx >= 0 ? recentMoods.length - lastIdx : Infinity;
+    let weight = movesWithWave ? 3.2 : 1.1;
+    if (recencyDistance === 1) weight *= 0.08;
+    else if (recencyDistance === 2) weight *= 0.3;
+    else if (recencyDistance === 3) weight *= 0.55;
+    else if (recencyDistance <= 5) weight *= 0.8;
+
+    // Slightly flatter weights in explicit Shuffle mode for extra variety while staying strictly in-graph
+    if (shuffle) {
+      weight = Math.pow(weight, 0.72);
+    }
+
+    return { candidate, candRank, weight };
+  });
+
+  // Deterministic semi-random weighted draw from seedStep
+  const totalWeight = scored.reduce((sum, item) => sum + item.weight, 0);
+  const prng = ((Math.imul(seedStep ^ 0x9e3779b9, 1664525) + 1013904223) >>> 0) / 0x100000000;
+  let threshold = prng * totalWeight;
+  let chosen = scored[0];
+  for (const item of scored) {
+    threshold -= item.weight;
+    if (threshold <= 0) {
+      chosen = item;
+      break;
     }
   }
 
-  const nextIdx = Math.max(0, Math.min(ladderLen - 1, idx + dir * stepSize));
   let nextDir: 1 | -1 = dir;
-  if (nextIdx >= ladderLen - 1) nextDir = -1;
-  else if (nextIdx <= 0) nextDir = 1;
+  if (chosen.candRank >= 6) nextDir = -1;
+  else if (chosen.candRank <= 1) nextDir = 1;
 
   return {
-    mood: MOOD_TEMPO_LADDER[nextIdx],
+    mood: chosen.candidate,
     direction: nextDir,
   };
 }
 
 /**
- * Convenience wrapper keeping backward compatibility: picks the next tempo-adjacent mood.
+ * Convenience wrapper: picks a sonically compatible next mood.
  */
 export function pickNextMood(
   current: SonificationMood,
   shuffle: boolean,
   seedStep: number,
   direction: 1 | -1 = 1,
+  recentMoods: readonly SonificationMood[] = [],
 ): SonificationMood {
-  return pickNextMoodInWave(current, direction, shuffle, seedStep).mood;
+  return pickNextMoodInWave(current, direction, shuffle, seedStep, recentMoods).mood;
 }
 
 export function getTrackBaseBpm(record: SequenceRecord): number {

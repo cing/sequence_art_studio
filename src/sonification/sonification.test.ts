@@ -8,6 +8,7 @@ import {
   JUKEBOX_SCENES,
   MAX_BPM_SLEW_PER_STEP,
   MOOD_TEMPO_LADDER,
+  MOOD_TRANSITION_GRAPH,
   applyJukeboxScene,
   buildDrumPattern,
   computeBridgeMix,
@@ -127,43 +128,48 @@ describe('sonification & jukebox engine', () => {
     expect(countStrikes('pulse')).toBe(10);
   });
 
-  it('ramps moods smoothly up and down the tempo ladder without large BPM cliffs (sequential & shuffle)', () => {
-    // Tempo ladder is strictly non-decreasing from ambient -> pulse
+  it('walks the sonic-affinity mood graph semi-randomly with zero jarring timbre/tempo jumps', () => {
+    // Structural guardrails against jarring transitions
+    expect(MOOD_TRANSITION_GRAPH.minimal).not.toContain('synthwave');
+    expect(MOOD_TRANSITION_GRAPH.minimal).not.toContain('pulse');
+    expect(MOOD_TRANSITION_GRAPH.ambient).not.toContain('synthwave');
+    expect(MOOD_TRANSITION_GRAPH.ambient).not.toContain('pulse');
+    expect(MOOD_TRANSITION_GRAPH.crystalline_harp).not.toContain('synthwave');
+    expect(MOOD_TRANSITION_GRAPH.crystalline_harp).not.toContain('pulse');
+    expect(MOOD_TRANSITION_GRAPH.synthwave).toEqual(['pulse', 'downtempo']);
+
+    // Tempo ladder remains ordered from ambient -> pulse
     for (let i = 1; i < MOOD_TEMPO_LADDER.length; i += 1) {
-      const prevBpm = getEffectiveMoodBpm(100, MOOD_TEMPO_LADDER[i - 1]);
-      const nextBpm = getEffectiveMoodBpm(100, MOOD_TEMPO_LADDER[i]);
-      expect(nextBpm).toBeGreaterThan(prevBpm);
-      expect(nextBpm - prevBpm).toBeLessThanOrEqual(8.5);
+      expect(getEffectiveMoodBpm(100, MOOD_TEMPO_LADDER[i])).toBeGreaterThan(
+        getEffectiveMoodBpm(100, MOOD_TEMPO_LADDER[i - 1]),
+      );
     }
 
-    // Sequential energy wave ramps up to pulse, then smoothly back down to ambient, visiting all 8 moods
-    let cur = MOOD_TEMPO_LADDER[4]; // downtempo
-    let dir: 1 | -1 = 1;
-    const visited = new Set([cur]);
-    for (let step = 1; step <= 20; step += 1) {
-      const res = pickNextMoodInWave(cur, dir, false, step);
-      const delta = Math.abs(getEffectiveMoodBpm(100, res.mood) - getEffectiveMoodBpm(100, cur));
-      expect(delta).toBeLessThanOrEqual(8.5);
-      expect(res.mood).not.toBe(cur);
-      visited.add(res.mood);
-      cur = res.mood;
-      dir = res.direction;
-    }
-    expect(visited.size).toBe(8);
+    // Semi-random walk (both normal & shuffle) stays strictly inside compatible neighbors & visits all 8 styles
+    for (const shuffleMode of [false, true]) {
+      let cur: (typeof MOOD_TEMPO_LADDER)[number] = 'downtempo';
+      let dir: 1 | -1 = 1;
+      const recent: Array<(typeof MOOD_TEMPO_LADDER)[number]> = [];
+      const visited = new Set<(typeof MOOD_TEMPO_LADDER)[number]>([cur]);
 
-    // Tempo-aware shuffle also avoids abrupt mood tempo jumps
-    cur = 'downtempo';
-    dir = 1;
-    for (let step = 1; step <= 20; step += 1) {
-      const res = pickNextMoodInWave(cur, dir, true, step);
-      const delta = Math.abs(getEffectiveMoodBpm(100, res.mood) - getEffectiveMoodBpm(100, cur));
-      expect(delta).toBeLessThanOrEqual(14.5);
-      expect(res.mood).not.toBe(cur);
-      cur = res.mood;
-      dir = res.direction;
+      for (let step = 1; step <= 80; step += 1) {
+        const res = pickNextMoodInWave(cur, dir, shuffleMode, step * 13, recent);
+        expect(MOOD_TRANSITION_GRAPH[cur]).toContain(res.mood);
+        expect(res.mood).not.toBe(cur);
+        const bpmDelta = Math.abs(getEffectiveMoodBpm(100, res.mood) - getEffectiveMoodBpm(100, cur));
+        expect(bpmDelta).toBeLessThanOrEqual(16.1);
+
+        recent.push(cur);
+        if (recent.length > 6) recent.shift();
+        visited.add(res.mood);
+        cur = res.mood;
+        dir = res.direction;
+      }
+
+      expect(visited.size).toBe(8);
     }
 
-    expect(pickNextMood('downtempo', false, 1)).toBe('marimba_polyrhythm');
+    expect(MOOD_TRANSITION_GRAPH.downtempo).toContain(pickNextMood('downtempo', false, 1));
   });
 
   it('orders playlists into a smooth rising/falling BPM wave and keeps shuffle transitions tempo-matched', () => {

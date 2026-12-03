@@ -141,8 +141,9 @@ function App() {
   const savedStudioSettingsRef = useRef<ArtSettings | null>(null);
   const styleTickCountRef = useRef(0);
   const shuffleStepRef = useRef(0);
-  const moodStepRef = useRef(0);
+  const moodStepRef = useRef(Math.floor(Date.now() % 10000));
   const moodDirectionRef = useRef<1 | -1>(1);
+  const recentMoodsRef = useRef<SonificationMood[]>([]);
   const trackTempoDirRef = useRef<1 | -1>(1);
   const recentTrackIndicesRef = useRef<number[]>([]);
   const moodRef = useRef<SonificationMood>(mood);
@@ -696,12 +697,15 @@ function App() {
 
   const advanceJukeboxMood = useCallback(() => {
     moodStepRef.current += 1;
+    const prevMood = moodRef.current;
     const { mood: nextMood, direction: nextDir } = pickNextMoodInWave(
-      moodRef.current,
+      prevMood,
       moodDirectionRef.current,
       jukeboxShuffle,
       moodStepRef.current,
+      recentMoodsRef.current,
     );
+    recentMoodsRef.current = [...recentMoodsRef.current.slice(-5), prevMood];
     moodDirectionRef.current = nextDir;
     moodRef.current = nextMood;
     setMood(nextMood);
