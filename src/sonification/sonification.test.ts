@@ -92,21 +92,38 @@ describe('sonification & jukebox engine', () => {
     }
   });
 
-  it('paces melody strikes cleanly per mood for 1-to-1 visual-audio synchronization', () => {
-    const countStrikes = (mood: 'minimal' | 'ambient' | 'downtempo' | 'pulse') =>
-      Array.from({ length: 16 }, (_, s) => shouldPlayMelodyStep(mood, s)).filter(Boolean).length;
+  it('paces melody strikes cleanly across all 8 musical styles for 1-to-1 visual-audio synchronization', () => {
+    const countStrikes = (
+      mood:
+        | 'minimal'
+        | 'ambient'
+        | 'downtempo'
+        | 'lofi_jazz'
+        | 'synthwave'
+        | 'marimba_polyrhythm'
+        | 'crystalline_harp'
+        | 'pulse',
+    ) => Array.from({ length: 16 }, (_, s) => shouldPlayMelodyStep(mood, s)).filter(Boolean).length;
 
-    expect(countStrikes('minimal')).toBe(4); // 1 crisp pluck per beat
+    expect(countStrikes('minimal')).toBe(4);
     expect(countStrikes('ambient')).toBe(3);
+    expect(countStrikes('lofi_jazz')).toBe(6);
+    expect(countStrikes('marimba_polyrhythm')).toBe(6);
+    expect(countStrikes('crystalline_harp')).toBe(6);
     expect(countStrikes('downtempo')).toBe(8);
+    expect(countStrikes('synthwave')).toBe(8);
     expect(countStrikes('pulse')).toBe(10);
   });
 
-  it('cycles music moods sequentially and avoids immediate repeats when shuffled', () => {
-    expect(pickNextMood('downtempo', false, 1)).toBe('ambient');
-    expect(pickNextMood('ambient', false, 2)).toBe('pulse');
-    expect(pickNextMood('pulse', false, 3)).toBe('minimal');
-    expect(pickNextMood('minimal', false, 4)).toBe('downtempo');
+  it('cycles all 8 music moods sequentially and avoids immediate repeats when shuffled', () => {
+    expect(pickNextMood('downtempo', false, 1)).toBe('lofi_jazz');
+    expect(pickNextMood('lofi_jazz', false, 2)).toBe('ambient');
+    expect(pickNextMood('ambient', false, 3)).toBe('synthwave');
+    expect(pickNextMood('synthwave', false, 4)).toBe('marimba_polyrhythm');
+    expect(pickNextMood('marimba_polyrhythm', false, 5)).toBe('crystalline_harp');
+    expect(pickNextMood('crystalline_harp', false, 6)).toBe('pulse');
+    expect(pickNextMood('pulse', false, 7)).toBe('minimal');
+    expect(pickNextMood('minimal', false, 8)).toBe('downtempo');
 
     for (let step = 0; step < 12; step += 1) {
       expect(pickNextMood('downtempo', true, step)).not.toBe('downtempo');

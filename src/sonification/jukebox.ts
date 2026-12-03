@@ -183,7 +183,16 @@ export function applyJukeboxScene(
 
 export type MoodCycleSetting = 'off' | 'per_track' | '60' | '120' | '180';
 
-export const MOOD_CYCLE_ORDER: SonificationMood[] = ['downtempo', 'ambient', 'pulse', 'minimal'];
+export const MOOD_CYCLE_ORDER: SonificationMood[] = [
+  'downtempo',
+  'lofi_jazz',
+  'ambient',
+  'synthwave',
+  'marimba_polyrhythm',
+  'crystalline_harp',
+  'pulse',
+  'minimal',
+];
 
 export function pickNextMood(
   current: SonificationMood,

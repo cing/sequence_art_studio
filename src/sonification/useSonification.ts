@@ -69,6 +69,18 @@ export function shouldPlayMelodyStep(mood: SonificationMood, stepNum: number): b
     case 'downtempo':
       // Steady musical 8th-note groove (8 notes per bar)
       return s % 2 === 0;
+    case 'lofi_jazz':
+      // Laid-back syncopated jazz keys phrasing (6 notes per bar)
+      return s === 0 || s === 3 || s === 6 || s === 8 || s === 11 || s === 14;
+    case 'synthwave':
+      // Driving retro 8th-note synth arpeggio (8 notes per bar)
+      return s % 2 === 0;
+    case 'marimba_polyrhythm':
+      // Hypnotic 3-over-4 minimalist wooden marimba polyrhythm (6 notes per bar)
+      return s === 0 || s === 3 || s === 6 || s === 9 || s === 12 || s === 14;
+    case 'crystalline_harp':
+      // Rippling concert harp arpeggio bursts with airy space (6 notes per bar)
+      return s === 0 || s === 2 || s === 4 || s === 8 || s === 10 || s === 12;
     case 'pulse':
       // Lively syncopated electronic pattern (10 notes per bar)
       return s % 2 === 0 || s === 3 || s === 11;
@@ -78,6 +90,10 @@ export function shouldPlayMelodyStep(mood: SonificationMood, stepNum: number): b
 function pickTimbre(residue: string, seqType: SequenceType, mood: SonificationMood): SynthTimbre {
   const ch = residue.toUpperCase();
   if (mood === 'minimal') return 'pluck';
+  if (mood === 'lofi_jazz') return 'rhodes';
+  if (mood === 'synthwave') return 'synth_lead';
+  if (mood === 'marimba_polyrhythm') return 'marimba';
+  if (mood === 'crystalline_harp') return AROMATIC_RESIDUES.has(ch) ? 'glass' : 'harp';
   if (mood === 'ambient') return AROMATIC_RESIDUES.has(ch) ? 'glass' : 'rhodes';
   if (seqType === 'dna') {
     if (ch === 'G' || ch === 'C') return 'glass';
@@ -236,19 +252,28 @@ export function useSonification(
       const isDna = sequenceType === 'dna';
       const stepSize = isDna ? 3 : 1;
 
-      const tempoMult =
-        activeMood === 'ambient'
-          ? 0.72
-          : activeMood === 'pulse'
-            ? 1.08
-            : activeMood === 'minimal'
-              ? 0.88
-              : 0.96;
+      const tempoMultByMood: Record<SonificationMood, number> = {
+        ambient: 0.72,
+        crystalline_harp: 0.78,
+        lofi_jazz: 0.84,
+        minimal: 0.88,
+        downtempo: 0.96,
+        marimba_polyrhythm: 1.02,
+        synthwave: 1.08,
+        pulse: 1.1,
+      };
+      const tempoMult = tempoMultByMood[activeMood];
       const sixteenthSec = 60 / (palette.bpm * tempoMult) / 4;
 
       while (nextNoteTimeRef.current < now + LOOKAHEAD) {
         const stepNum = drumStepRef.current % 16;
-        const swingOffset = stepNum % 2 === 1 ? palette.swingAmount * sixteenthSec : 0;
+        const effectiveSwing =
+          activeMood === 'lofi_jazz'
+            ? Math.max(0.28, palette.swingAmount + 0.14)
+            : activeMood === 'synthwave'
+              ? 0
+              : palette.swingAmount;
+        const swingOffset = stepNum % 2 === 1 ? effectiveSwing * sixteenthSec : 0;
         const noteTime = nextNoteTimeRef.current + swingOffset;
 
         // 1. Evolving pad chord & bass (omitted in Minimal Plucked so every single sound maps 1:1 to a cell!)
@@ -257,23 +282,51 @@ export function useSonification(
           if (activeMood !== 'minimal') {
             const degree = chordProg[chordStepRef.current % chordProg.length];
             const { bassHz, padHz } = getScaleChordFrequencies(palette, degree);
-            engine.playPadChord(
-              padHz,
-              activeMood === 'ambient' ? 0.78 : 0.56,
-              sixteenthSec * 16,
-              nextNoteTimeRef.current,
-            );
-            engine.playBass(bassHz, activeMood === 'pulse' ? 0.72 : 0.52, sixteenthSec * 6, nextNoteTimeRef.current);
+            if (activeMood !== 'marimba_polyrhythm') {
+              const padVel =
+                activeMood === 'ambient' || activeMood === 'crystalline_harp'
+                  ? 0.78
+                  : activeMood === 'synthwave'
+                    ? 0.68
+                    : 0.56;
+              engine.playPadChord(padHz, padVel, sixteenthSec * 16, nextNoteTimeRef.current);
+            }
+            if (activeMood !== 'crystalline_harp') {
+              const bassStyle = activeMood === 'synthwave' ? 'synth_saw' : 'warm';
+              const bassVel = activeMood === 'pulse' || activeMood === 'synthwave' ? 0.74 : 0.52;
+              engine.playBass(
+                bassHz,
+                bassVel,
+                activeMood === 'synthwave' ? sixteenthSec * 1.9 : sixteenthSec * 6,
+                nextNoteTimeRef.current,
+                bassStyle,
+              );
+            }
           }
           chordStepRef.current += 1;
+        } else if (activeMood === 'synthwave' && stepNum % 2 === 0) {
+          // Classic pulsing 8th-note synthwave octave saw bassline
+          const prevDegree = chordProg[Math.max(0, chordStepRef.current - 1) % chordProg.length];
+          const { bassHz } = getScaleChordFrequencies(palette, prevDegree);
+          const octMult = stepNum % 4 === 2 ? 2 : 1;
+          engine.playBass(bassHz * octMult, 0.58, sixteenthSec * 1.8, nextNoteTimeRef.current, 'synth_saw');
+        } else if (activeMood === 'lofi_jazz' && (stepNum === 6 || stepNum === 10 || stepNum === 14)) {
+          // Walking warm jazz bass movement
+          const prevDegree = chordProg[Math.max(0, chordStepRef.current - 1) % chordProg.length];
+          const { bassHz } = getScaleChordFrequencies(palette, prevDegree);
+          const walkMult = stepNum === 6 ? 1.122 : stepNum === 10 ? 1.335 : 1.498;
+          engine.playBass(bassHz * walkMult, 0.46, sixteenthSec * 3.2, noteTime, 'warm');
+        } else if (activeMood === 'marimba_polyrhythm' && stepNum === 9) {
+          const prevDegree = chordProg[Math.max(0, chordStepRef.current - 1) % chordProg.length];
+          const { bassHz } = getScaleChordFrequencies(palette, prevDegree);
+          engine.playBass(bassHz * 1.5, 0.44, sixteenthSec * 4, noteTime, 'warm');
         } else if (
-          activeMood !== 'minimal' &&
           (stepNum === 6 || stepNum === 10) &&
           (activeMood === 'downtempo' || activeMood === 'pulse')
         ) {
           const prevDegree = chordProg[Math.max(0, chordStepRef.current - 1) % chordProg.length];
           const { bassHz } = getScaleChordFrequencies(palette, prevDegree);
-          engine.playBass(bassHz * (stepNum === 10 ? 1.5 : 1), 0.42, sixteenthSec * 3.5, noteTime);
+          engine.playBass(bassHz * (stepNum === 10 ? 1.5 : 1), 0.42, sixteenthSec * 3.5, noteTime, 'warm');
         }
 
         // 2. Melodic residue strike — STRICTLY 1-to-1 with advancing the visual cell highlight!
@@ -301,11 +354,13 @@ export function useSonification(
           const vel = getVelocity(struckEntry.residue, sequenceType, sequence, struckEntry.seqIndex);
           const baseDur = getNoteDuration(struckEntry.residue, sequenceType);
           const dur =
-            activeMood === 'ambient'
-              ? baseDur * 2.6
-              : activeMood === 'minimal'
-                ? baseDur * 1.9
-                : baseDur * 1.25;
+            activeMood === 'ambient' || activeMood === 'crystalline_harp'
+              ? baseDur * 2.5
+              : activeMood === 'minimal' || activeMood === 'lofi_jazz'
+                ? baseDur * 1.8
+                : activeMood === 'marimba_polyrhythm'
+                  ? baseDur * 1.05
+                  : baseDur * 1.25;
           const timbre = pickTimbre(struckEntry.residue, sequenceType, activeMood);
           const pan = (((idx % 9) / 8) - 0.5) * 0.65;
 
@@ -319,20 +374,64 @@ export function useSonification(
           audioIndexRef.current += stepSize;
         }
 
-        // 3. Percussion layer (Euclidean groove — disabled in Minimal Plucked)
+        // 3. Percussion layer (tailored per musical genre)
         const drumHitsForStep: DrumVoice[] = [];
         let beatImpulse = 0;
-        const stepHits = drumPattern.steps[stepNum];
-        const drumScale =
-          activeMood === 'ambient' ? 0.26 : activeMood === 'minimal' ? 0 : activeMood === 'pulse' ? 0.95 : 0.7;
 
-        if (stepHits && drumScale > 0) {
-          for (const hit of stepHits) {
-            if (activeMood === 'ambient' && hit.voice === 'snare') continue;
-            engine.playDrumHit(hit.voice, hit.velocity * drumScale, noteTime);
-            drumHitsForStep.push(hit.voice);
-            if (hit.voice === 'kick') beatImpulse = Math.max(beatImpulse, hit.velocity * drumScale);
-            if (hit.voice === 'snare') beatImpulse = Math.max(beatImpulse, hit.velocity * 0.65 * drumScale);
+        if (activeMood === 'synthwave') {
+          // Classic retro four-on-the-floor kick + crisp 2/4 backbeat snare + driving 8th hats
+          if (stepNum % 4 === 0) {
+            engine.playDrumHit('kick', 0.88, nextNoteTimeRef.current);
+            drumHitsForStep.push('kick');
+            beatImpulse = Math.max(beatImpulse, 0.88);
+          }
+          if (stepNum === 4 || stepNum === 12) {
+            engine.playDrumHit('snare', 0.78, nextNoteTimeRef.current);
+            drumHitsForStep.push('snare');
+            beatImpulse = Math.max(beatImpulse, 0.55);
+          }
+          if (stepNum % 2 === 1) {
+            engine.playDrumHit('closedHH', 0.42, nextNoteTimeRef.current);
+            drumHitsForStep.push('closedHH');
+          }
+        } else if (activeMood === 'lofi_jazz') {
+          // Laid-back boom-bap brushed jazz kit
+          if (stepNum === 0 || stepNum === 10) {
+            engine.playDrumHit('kick', 0.62, noteTime);
+            drumHitsForStep.push('kick');
+            beatImpulse = Math.max(beatImpulse, 0.62);
+          }
+          if (stepNum === 4 || stepNum === 12) {
+            engine.playDrumHit('snare', 0.48, noteTime);
+            drumHitsForStep.push('snare');
+            beatImpulse = Math.max(beatImpulse, 0.4);
+          }
+          if (stepNum % 2 === 0) {
+            engine.playDrumHit(stepNum === 14 ? 'openHH' : 'closedHH', 0.34, noteTime);
+            drumHitsForStep.push(stepNum === 14 ? 'openHH' : 'closedHH');
+          }
+        } else {
+          const stepHits = drumPattern.steps[stepNum];
+          const drumScaleByMood: Record<SonificationMood, number> = {
+            minimal: 0,
+            crystalline_harp: 0,
+            ambient: 0.26,
+            marimba_polyrhythm: 0.38,
+            downtempo: 0.7,
+            pulse: 0.95,
+            lofi_jazz: 0.5,
+            synthwave: 0.85,
+          };
+          const drumScale = drumScaleByMood[activeMood];
+
+          if (stepHits && drumScale > 0) {
+            for (const hit of stepHits) {
+              if ((activeMood === 'ambient' || activeMood === 'marimba_polyrhythm') && hit.voice === 'snare') continue;
+              engine.playDrumHit(hit.voice, hit.velocity * drumScale, noteTime);
+              drumHitsForStep.push(hit.voice);
+              if (hit.voice === 'kick') beatImpulse = Math.max(beatImpulse, hit.velocity * drumScale);
+              if (hit.voice === 'snare') beatImpulse = Math.max(beatImpulse, hit.velocity * 0.65 * drumScale);
+            }
           }
         }
 

@@ -109,7 +109,11 @@ export const SVG_FINISH_OPTIONS: Array<{ id: SvgFinishMode; label: string }> = [
 
 export const SONIFICATION_MOOD_OPTIONS: Array<{ id: SonificationMood; label: string }> = [
   { id: 'downtempo', label: 'Downtempo Groove' },
+  { id: 'lofi_jazz', label: 'Lo-Fi Jazz Keys' },
   { id: 'ambient', label: 'Ambient Drift' },
+  { id: 'synthwave', label: 'Neon Synthwave' },
+  { id: 'marimba_polyrhythm', label: 'Marimba Polyrhythm' },
+  { id: 'crystalline_harp', label: 'Crystalline Harp' },
   { id: 'pulse', label: 'Pulse Electronic' },
   { id: 'minimal', label: 'Minimal Plucked' },
 ];

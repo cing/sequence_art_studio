@@ -56,7 +56,15 @@ export type TruchetTileType =
 
 export type ShaderMode = 'none' | 'bioluminescent_caustics' | 'silk_aurora' | 'prism_drift' | 'risograph_light';
 export type SvgFinishMode = 'none' | 'soft_bloom' | 'riso_grain' | 'paper_relief' | 'chromatic_glow';
-export type SonificationMood = 'ambient' | 'downtempo' | 'pulse' | 'minimal';
+export type SonificationMood =
+  | 'downtempo'
+  | 'ambient'
+  | 'pulse'
+  | 'minimal'
+  | 'lofi_jazz'
+  | 'synthwave'
+  | 'marimba_polyrhythm'
+  | 'crystalline_harp';
 
 export interface ResidueStyle {
   color: string;
