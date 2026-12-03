@@ -1,0 +1,495 @@
+import type { ReactNode } from 'react';
+import type { ArtSettings, Rect, SequenceType } from '../types';
+import { contrastingTextColor, isDarkHex, mixHex } from '../lib/color-utils';
+import { resolveFontFamily } from '../lib/font-family';
+import { getStyleForSequenceSymbol } from '../lib/style-map';
+import { clamp, sampleSequence } from '../lib/utils';
+
+export interface ChordNode {
+  index: number;
+  residue: string;
+  x: number;
+  y: number;
+  angle: number;
+  innerX: number;
+  innerY: number;
+  outerX: number;
+  outerY: number;
+  radius: number;
+  color: string;
+  size: number;
+}
+
+export interface BiochemicalChord {
+  from: number;
+  to: number;
+  kind: 'disulfide' | 'salt_bridge' | 'aromatic' | 'hydrophobic' | 'base_pair';
+  color: string;
+  weight: number;
+}
+
+export interface ChordProjectionModel {
+  cx: number;
+  cy: number;
+  outerRadius: number;
+  innerRadius: number;
+  ringStyle: 'arc' | 'helical';
+  nodes: ChordNode[];
+  chords: BiochemicalChord[];
+  step: number;
+  totalLength: number;
+}
+
+const POSITIVE = new Set(['K', 'R', 'H']);
+const NEGATIVE = new Set(['D', 'E']);
+const AROMATIC = new Set(['F', 'W', 'Y']);
+const HYDROPHOBIC = new Set(['I', 'L', 'V', 'M']);
+
+function findBiochemicalChords(
+  sampled: string,
+  sequenceType: SequenceType,
+  nodes: ChordNode[],
+  maxChords: number,
+): BiochemicalChord[] {
+  const chords: BiochemicalChord[] = [];
+  const n = sampled.length;
+  if (n < 6) return chords;
+
+  if (sequenceType === 'dna') {
+    const complement: Record<string, string> = { A: 'T', T: 'A', U: 'A', G: 'C', C: 'G' };
+    // Look for Watson-Crick complementary stem pairings across non-trivial sequence spans
+    const stride = Math.max(1, Math.floor(n / 90));
+    for (let i = 0; i < n && chords.length < maxChords; i += stride) {
+      const base = sampled[i].toUpperCase();
+      const target = complement[base];
+      if (!target) continue;
+      // Check palindromic mirror + structured offsets
+      const mirror = n - 1 - i;
+      if (mirror > i + 4 && sampled[mirror].toUpperCase() === target) {
+        chords.push({
+          from: i,
+          to: mirror,
+          kind: 'base_pair',
+          color: base === 'G' || base === 'C' ? nodes[i].color : mixHex(nodes[i].color, nodes[mirror].color, 0.5),
+          weight: base === 'G' || base === 'C' ? 1.0 : 0.65,
+        });
+      }
+      // Local stem-loop complement (10-24 nt apart)
+      for (const offset of [11, 17, 23]) {
+        const j = i + offset;
+        if (j < n && sampled[j].toUpperCase() === target && chords.length < maxChords) {
+          chords.push({
+            from: i,
+            to: j,
+            kind: 'base_pair',
+            color: nodes[i].color,
+            weight: 0.5,
+          });
+          break;
+        }
+      }
+    }
+    return chords;
+  }
+
+  // Protein biochemical contacts:
+  // 1. Disulfide bridges (C-C)
+  const cysIndices: number[] = [];
+  for (let i = 0; i < n; i += 1) {
+    if (sampled[i].toUpperCase() === 'C') cysIndices.push(i);
+  }
+  for (let a = 0; a < cysIndices.length - 1 && chords.length < maxChords; a += 1) {
+    for (let b = a + 1; b < Math.min(cysIndices.length, a + 3) && chords.length < maxChords; b += 1) {
+      const i = cysIndices[a];
+      const j = cysIndices[b];
+      if (j - i >= 3) {
+        chords.push({ from: i, to: j, kind: 'disulfide', color: '#f4c542', weight: 1.35 });
+      }
+    }
+  }
+
+  // 2. Electrostatic salt bridges (K/R/H <-> D/E) and Aromatic pi-stacking (F/W/Y)
+  const stride = Math.max(1, Math.floor(n / 110));
+  for (let i = 0; i < n && chords.length < maxChords; i += stride) {
+    const r1 = sampled[i].toUpperCase();
+    if (POSITIVE.has(r1)) {
+      // Find nearest downstream negative residue at structural span (>= 4)
+      for (let j = i + 4; j < Math.min(n, i + Math.max(24, Math.floor(n * 0.45))); j += 1) {
+        if (NEGATIVE.has(sampled[j].toUpperCase())) {
+          chords.push({
+            from: i,
+            to: j,
+            kind: 'salt_bridge',
+            color: mixHex(nodes[i].color, nodes[j].color, 0.5),
+            weight: 0.9,
+          });
+          break;
+        }
+      }
+    } else if (AROMATIC.has(r1)) {
+      for (let j = i + 5; j < Math.min(n, i + Math.max(36, Math.floor(n * 0.6))); j += 1) {
+        if (AROMATIC.has(sampled[j].toUpperCase())) {
+          chords.push({
+            from: i,
+            to: j,
+            kind: 'aromatic',
+            color: nodes[i].color,
+            weight: 0.85,
+          });
+          break;
+        }
+      }
+    } else if (HYDROPHOBIC.has(r1)) {
+      // Amphipathic alpha-helix contact (i -> i+4 or i+7)
+      const j = i + 4;
+      if (j < n && HYDROPHOBIC.has(sampled[j].toUpperCase())) {
+        chords.push({
+          from: i,
+          to: j,
+          kind: 'hydrophobic',
+          color: nodes[i].color,
+          weight: 0.45,
+        });
+      }
+    }
+  }
+
+  return chords.slice(0, maxChords);
+}
+
+export function buildChordProjectionModel(
+  sequence: string,
+  rect: Rect,
+  settings: ArtSettings,
+  sequenceType: SequenceType = 'protein',
+): ChordProjectionModel {
+  const opts = settings.chord ?? { showContacts: true, ringStyle: 'arc', arcOpacity: 0.48 };
+  const density = clamp(settings.density, 0.5, 2.0);
+  const maxPoints = Math.round(clamp(320 * density, 90, 540));
+  const { sampled, step } = sampleSequence(sequence, maxPoints);
+  const count = sampled.length;
+
+  const cx = rect.x + rect.width * 0.5;
+  const cy = rect.y + rect.height * 0.5;
+  const minDim = Math.min(rect.width, rect.height);
+  const scale = clamp(settings.scale, 0.65, 1.2);
+  const outerRadius = minDim * 0.44 * scale;
+  const ringThickness = clamp(minDim * 0.055 * (1 / Math.sqrt(clamp(settings.spacing, 0.6, 1.8))), 14, minDim * 0.11);
+  const innerRadius = Math.max(24, outerRadius - ringThickness);
+
+  const nodes: ChordNode[] = [];
+  if (count === 0) {
+    return {
+      cx,
+      cy,
+      outerRadius,
+      innerRadius,
+      ringStyle: opts.ringStyle,
+      nodes,
+      chords: [],
+      step,
+      totalLength: 0,
+    };
+  }
+
+  if (opts.ringStyle === 'helical') {
+    // Authentic helical wheel projection: 100 deg/residue (3.6 aa/turn alpha helix) or 34.3 deg/bp (10.5 bp/turn B-DNA)
+    const angleStep = sequenceType === 'dna' ? (Math.PI * 2) / 10.5 : (100 * Math.PI) / 180;
+    const startR = outerRadius * 0.14;
+    const endR = outerRadius * 0.94;
+    const nodeSize = clamp((minDim * 0.52) / Math.sqrt(count), 6, 36);
+
+    for (let i = 0; i < count; i += 1) {
+      const t = count > 1 ? i / (count - 1) : 0;
+      const angle = -Math.PI * 0.5 + i * angleStep;
+      const r = startR + t * (endR - startR);
+      const residue = sampled[i];
+      const style = getStyleForSequenceSymbol(residue, sequenceType, settings);
+      const x = cx + Math.cos(angle) * r;
+      const y = cy + Math.sin(angle) * r;
+      nodes.push({
+        index: i * step,
+        residue,
+        x,
+        y,
+        angle,
+        innerX: x,
+        innerY: y,
+        outerX: x,
+        outerY: y,
+        radius: r,
+        color: style.color,
+        size: nodeSize,
+      });
+    }
+  } else {
+    // Circular genome / protein ring with small top gap for N->C / 5'->3' orientation
+    const gapAngle = 0.14;
+    const span = Math.PI * 2 - gapAngle;
+    const startAngle = -Math.PI * 0.5 + gapAngle * 0.5;
+    const segAngle = span / count;
+    const midRadius = (innerRadius + outerRadius) * 0.5;
+    const arcLen = midRadius * segAngle;
+
+    for (let i = 0; i < count; i += 1) {
+      const angle = startAngle + (i + 0.5) * segAngle;
+      const residue = sampled[i];
+      const style = getStyleForSequenceSymbol(residue, sequenceType, settings);
+      nodes.push({
+        index: i * step,
+        residue,
+        x: cx + Math.cos(angle) * midRadius,
+        y: cy + Math.sin(angle) * midRadius,
+        angle,
+        innerX: cx + Math.cos(angle) * (innerRadius - 3),
+        innerY: cy + Math.sin(angle) * (innerRadius - 3),
+        outerX: cx + Math.cos(angle) * (outerRadius + 10),
+        outerY: cy + Math.sin(angle) * (outerRadius + 10),
+        radius: midRadius,
+        color: style.color,
+        size: clamp(Math.min(ringThickness, arcLen * 1.4), 6, 36),
+      });
+    }
+  }
+
+  const maxChords = Math.round(clamp(160 * density, 60, 260));
+  const chords = opts.showContacts ? findBiochemicalChords(sampled, sequenceType, nodes, maxChords) : [];
+
+  return {
+    cx,
+    cy,
+    outerRadius,
+    innerRadius,
+    ringStyle: opts.ringStyle,
+    nodes,
+    chords,
+    step,
+    totalLength: sequence.length,
+  };
+}
+
+function annularWedgePath(
+  cx: number,
+  cy: number,
+  rInner: number,
+  rOuter: number,
+  a0: number,
+  a1: number,
+): string {
+  const x0o = cx + Math.cos(a0) * rOuter;
+  const y0o = cy + Math.sin(a0) * rOuter;
+  const x1o = cx + Math.cos(a1) * rOuter;
+  const y1o = cy + Math.sin(a1) * rOuter;
+  const x1i = cx + Math.cos(a1) * rInner;
+  const y1i = cy + Math.sin(a1) * rInner;
+  const x0i = cx + Math.cos(a0) * rInner;
+  const y0i = cy + Math.sin(a0) * rInner;
+  const largeArc = a1 - a0 > Math.PI ? 1 : 0;
+
+  return [
+    `M ${x0o.toFixed(2)} ${y0o.toFixed(2)}`,
+    `A ${rOuter.toFixed(2)} ${rOuter.toFixed(2)} 0 ${largeArc} 1 ${x1o.toFixed(2)} ${y1o.toFixed(2)}`,
+    `L ${x1i.toFixed(2)} ${y1i.toFixed(2)}`,
+    `A ${rInner.toFixed(2)} ${rInner.toFixed(2)} 0 ${largeArc} 0 ${x0i.toFixed(2)} ${y0i.toFixed(2)}`,
+    'Z',
+  ].join(' ');
+}
+
+export function renderChordProjection(model: ChordProjectionModel, settings: ArtSettings): ReactNode[] {
+  const elements: ReactNode[] = [];
+  const { cx, cy, outerRadius, innerRadius, ringStyle, nodes, chords } = model;
+  if (nodes.length === 0) return elements;
+
+  const opts = settings.chord ?? { showContacts: true, ringStyle: 'arc', arcOpacity: 0.48 };
+  const darkCanvas = isDarkHex(settings.canvasBg);
+  const guideStroke = darkCanvas ? 'rgba(235, 232, 224, 0.14)' : 'rgba(22, 24, 28, 0.12)';
+  const labelFont = resolveFontFamily(settings.glyphLabels.fontFamily);
+
+  // Subtle concentric astronomical / drafting circles
+  [0.33, 0.66, 1.04].forEach((mult, idx) => {
+    elements.push(
+      <circle
+        key={`chord-guide-${idx}`}
+        cx={cx}
+        cy={cy}
+        r={outerRadius * mult}
+        fill="none"
+        stroke={guideStroke}
+        strokeWidth={1}
+        strokeDasharray={idx === 2 ? '4 6' : undefined}
+      />,
+    );
+  });
+
+  if (ringStyle === 'helical') {
+    // Continuous backbone ribbon spiraling outward
+    const pathD = nodes.map((n, i) => `${i === 0 ? 'M' : 'L'} ${n.x.toFixed(2)} ${n.y.toFixed(2)}`).join(' ');
+    elements.push(
+      <path
+        key="helix-backbone"
+        d={pathD}
+        fill="none"
+        stroke={darkCanvas ? 'rgba(240, 238, 230, 0.22)' : 'rgba(24, 26, 30, 0.18)'}
+        strokeWidth={Math.max(1.4, outerRadius * 0.005)}
+        strokeLinejoin="round"
+      />,
+    );
+
+    // Biochemical contact arcs between helix nodes
+    chords.forEach((chord, idx) => {
+      const a = nodes[chord.from];
+      const b = nodes[chord.to];
+      if (!a || !b) return;
+      const midX = (a.x + b.x) * 0.5;
+      const midY = (a.y + b.y) * 0.5;
+      // Pull control point slightly toward center for graceful organic curves
+      const ctrlX = midX * 0.72 + cx * 0.28;
+      const ctrlY = midY * 0.72 + cy * 0.28;
+      elements.push(
+        <path
+          key={`helix-chord-${idx}`}
+          d={`M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`}
+          fill="none"
+          stroke={chord.color}
+          strokeWidth={Math.max(1.2, outerRadius * 0.004 * chord.weight)}
+          strokeOpacity={clamp(opts.arcOpacity * chord.weight, 0.14, 0.88)}
+          strokeLinecap="round"
+        />,
+      );
+    });
+
+    // Jewel residue nodes along the helical projection
+    const showLabels = settings.glyphLabels.enabled && nodes[0].size >= 14;
+    nodes.forEach((node) => {
+      const r = node.size * 0.44;
+      elements.push(
+        <circle
+          key={`helix-node-${node.index}`}
+          cx={node.x}
+          cy={node.y}
+          r={r}
+          fill={node.color}
+          stroke={darkCanvas ? 'rgba(10,12,18,0.6)' : 'rgba(255,255,255,0.7)'}
+          strokeWidth={Math.max(1, r * 0.14)}
+        />,
+      );
+      if (showLabels) {
+        elements.push(
+          <text
+            key={`helix-lbl-${node.index}`}
+            x={node.x}
+            y={node.y}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill={contrastingTextColor(node.color)}
+            fontFamily={labelFont}
+            fontSize={clamp(r * 1.1 * settings.glyphLabels.sizeScale, 7, 20)}
+            fontWeight={700}
+            style={{ pointerEvents: 'none' }}
+          >
+            {node.residue}
+          </text>,
+        );
+      }
+    });
+
+    return elements;
+  }
+
+  // 'arc' mode: luminous interior interaction chords first, then segmented outer ring
+  chords.forEach((chord, idx) => {
+    const a = nodes[chord.from];
+    const b = nodes[chord.to];
+    if (!a || !b) return;
+    // Control point near center scaled slightly by angular separation for cathedral-like layering
+    const pull = chord.kind === 'disulfide' ? 0.12 : 0.06;
+    const ctrlX = cx + ((a.innerX + b.innerX) * 0.5 - cx) * pull;
+    const ctrlY = cy + ((a.innerY + b.innerY) * 0.5 - cy) * pull;
+    elements.push(
+      <path
+        key={`chord-arc-${idx}`}
+        d={`M ${a.innerX.toFixed(1)} ${a.innerY.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${b.innerX.toFixed(1)} ${b.innerY.toFixed(1)}`}
+        fill="none"
+        stroke={chord.color}
+        strokeWidth={Math.max(1.2, outerRadius * 0.0042 * chord.weight)}
+        strokeOpacity={clamp(opts.arcOpacity * chord.weight, 0.16, 0.9)}
+        strokeLinecap="round"
+      />,
+    );
+  });
+
+  // Outer segmented sequence ring
+  const gapAngle = 0.14;
+  const span = Math.PI * 2 - gapAngle;
+  const startAngle = -Math.PI * 0.5 + gapAngle * 0.5;
+  const segAngle = span / nodes.length;
+  const padAngle = Math.min(segAngle * 0.14, 0.008);
+  const showLabels = settings.glyphLabels.enabled && nodes.length <= 160;
+  const tickColor = darkCanvas ? 'rgba(238, 234, 224, 0.45)' : 'rgba(22, 24, 28, 0.42)';
+
+  nodes.forEach((node, idx) => {
+    const a0 = startAngle + idx * segAngle + padAngle;
+    const a1 = startAngle + (idx + 1) * segAngle - padAngle;
+    const path = annularWedgePath(cx, cy, innerRadius, outerRadius, a0, Math.max(a0 + 0.002, a1));
+    elements.push(
+      <path
+        key={`chord-seg-${node.index}`}
+        d={path}
+        fill={node.color}
+        stroke={darkCanvas ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.45)'}
+        strokeWidth={0.8}
+      />,
+    );
+
+    // Scientific graduation ticks every 10 residues
+    if (idx % 10 === 0) {
+      const tx1 = cx + Math.cos(node.angle) * (outerRadius + 4);
+      const ty1 = cy + Math.sin(node.angle) * (outerRadius + 4);
+      const tx2 = cx + Math.cos(node.angle) * (outerRadius + 16);
+      const ty2 = cy + Math.sin(node.angle) * (outerRadius + 16);
+      elements.push(
+        <line
+          key={`chord-tick-${node.index}`}
+          x1={tx1}
+          y1={ty1}
+          x2={tx2}
+          y2={ty2}
+          stroke={tickColor}
+          strokeWidth={1.4}
+        />,
+      );
+    }
+
+    if (showLabels) {
+      elements.push(
+        <text
+          key={`chord-lbl-${node.index}`}
+          x={node.x}
+          y={node.y}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill={contrastingTextColor(node.color)}
+          fontFamily={labelFont}
+          fontSize={clamp(node.size * 0.44 * settings.glyphLabels.sizeScale, 7, 18)}
+          fontWeight={700}
+          style={{ pointerEvents: 'none' }}
+        >
+          {node.residue}
+        </text>,
+      );
+    }
+  });
+
+  // Center jewel medallion accent
+  elements.push(
+    <circle
+      key="chord-center-dot"
+      cx={cx}
+      cy={cy}
+      r={Math.max(4, outerRadius * 0.018)}
+      fill={darkCanvas ? 'rgba(244, 240, 232, 0.25)' : 'rgba(23, 22, 20, 0.16)'}
+    />,
+  );
+
+  return elements;
+}

@@ -4,10 +4,15 @@ import { AMINO_ACIDS_20, buildProteinStyleMapFromScheme } from '../lib/aa-map';
 import { buildDnaStyleMapFromScheme } from '../lib/dna-map';
 import { buildGlyphGridModel } from './glyphGrid';
 import { buildHexWeaveModel } from './hexWeave';
+import { buildHilbertLabyrinthModel } from './hilbertLabyrinth';
+import { buildCelticKnotModel } from './celticKnot';
+import { buildVoronoiModel } from './voronoiCells';
+import { buildChordProjectionModel } from './chordProjection';
 import { buildRibbonModel } from './ribbonStripes';
 import { buildRadialBloomModel } from './radialBloom';
 import { buildTruchetModel } from './truchetTiles';
 import { buildWangMazeModel, resolveWangTerrainStates } from './wangMaze';
+import { renderArt } from './index';
 
 const rect = { x: 100, y: 120, width: 2000, height: 1400 };
 
@@ -267,5 +272,102 @@ describe('renderer determinism', () => {
     const low = buildGlyphGridModel(proteinSequence, rect, { ...settings, density: 0.6 }, 'protein');
     const high = buildGlyphGridModel(proteinSequence, rect, { ...settings, density: 1.6 }, 'protein');
     expect(high.columns).toBeGreaterThan(low.columns);
+  });
+
+  it('hilbert labyrinth is deterministic and preserves 1D->2D curve adjacency', () => {
+    const seq = 'MVLSPADKTNVKAAWGKVGAHAGEYGAEALERMFLSFPTTKTYFPHFDLSHGSAQVKGHGKKVA';
+    const modelA = buildHilbertLabyrinthModel(seq, rect, { ...settings, mode: 'hilbert_labyrinth' }, 'protein');
+    const modelB = buildHilbertLabyrinthModel(seq, rect, { ...settings, mode: 'hilbert_labyrinth' }, 'protein');
+    expect(modelA).toEqual(modelB);
+    expect(modelA.nodes.length).toBe(seq.length);
+
+    for (let i = 1; i < modelA.nodes.length; i += 1) {
+      const manhattan =
+        Math.abs(modelA.nodes[i].gx - modelA.nodes[i - 1].gx) +
+        Math.abs(modelA.nodes[i].gy - modelA.nodes[i - 1].gy);
+      expect(manhattan).toBe(1);
+    }
+  });
+
+  it('celtic knotwork tiling is deterministic for protein and DNA', () => {
+    const pA = buildCelticKnotModel(proteinSequence, rect, { ...settings, mode: 'celtic_knot' }, 'protein');
+    const pB = buildCelticKnotModel(proteinSequence, rect, { ...settings, mode: 'celtic_knot' }, 'protein');
+    const dA = buildCelticKnotModel(dnaSequence, rect, { ...settings, mode: 'celtic_knot' }, 'dna');
+    expect(pA).toEqual(pB);
+    expect(pA.tiles.length).toBeGreaterThan(0);
+    expect(dA.tiles.length).toBeGreaterThan(0);
+  });
+
+  it('voronoi stained glass generates valid deterministic convex cells for both distributions', () => {
+    const shortSeq = 'MVLSPADKTNVKAAWGKVGAHAGEYGAEALERMFLSFPTTKTYFPHFDLS';
+    const phylloA = buildVoronoiModel(
+      shortSeq,
+      rect,
+      { ...settings, mode: 'voronoi_cells', voronoi: { distribution: 'phyllotaxis', groutWidth: 2.5, innerFacet: true } },
+      'protein',
+    );
+    const phylloB = buildVoronoiModel(
+      shortSeq,
+      rect,
+      { ...settings, mode: 'voronoi_cells', voronoi: { distribution: 'phyllotaxis', groutWidth: 2.5, innerFacet: true } },
+      'protein',
+    );
+    const grid = buildVoronoiModel(
+      shortSeq,
+      rect,
+      { ...settings, mode: 'voronoi_cells', voronoi: { distribution: 'jitter_grid', groutWidth: 2.5, innerFacet: true } },
+      'protein',
+    );
+    expect(phylloA).toEqual(phylloB);
+    expect(phylloA.cells.length).toBe(shortSeq.length);
+    expect(grid.cells.length).toBe(shortSeq.length);
+    phylloA.cells.forEach((cell) => expect(cell.polygon.length).toBeGreaterThanOrEqual(3));
+  });
+
+  it('chord projection produces deterministic biochemical interaction arcs for protein and DNA', () => {
+    const cysRich = 'MKCDEFGHIKLMNPQRSTVWYCKRHDELFWYACDEFGHIKLMNPQRSTVWY';
+    const arcA = buildChordProjectionModel(
+      cysRich,
+      rect,
+      { ...settings, mode: 'chord_projection', chord: { showContacts: true, ringStyle: 'arc', arcOpacity: 0.5 } },
+      'protein',
+    );
+    const arcB = buildChordProjectionModel(
+      cysRich,
+      rect,
+      { ...settings, mode: 'chord_projection', chord: { showContacts: true, ringStyle: 'arc', arcOpacity: 0.5 } },
+      'protein',
+    );
+    const helical = buildChordProjectionModel(
+      cysRich,
+      rect,
+      { ...settings, mode: 'chord_projection', chord: { showContacts: true, ringStyle: 'helical', arcOpacity: 0.5 } },
+      'protein',
+    );
+    expect(arcA).toEqual(arcB);
+    expect(arcA.chords.some((c) => c.kind === 'disulfide')).toBe(true);
+    expect(arcA.chords.some((c) => c.kind === 'salt_bridge')).toBe(true);
+    expect(helical.nodes.length).toBe(cysRich.length);
+  });
+
+  it('renderArt returns synchronized playbackEntries matching plotted count across all 10 modes', () => {
+    const shortSeq = 'MVLSPADKTNVKAAWGKVGAHAGEYGAEALERMFLSFPTT';
+    const allModes: ArtSettings['mode'][] = [
+      'glyph_grid',
+      'ribbon_stripes',
+      'radial_bloom',
+      'wang_maze',
+      'truchet_tiles',
+      'hex_weave',
+      'hilbert_labyrinth',
+      'celtic_knot',
+      'voronoi_cells',
+      'chord_projection',
+    ];
+    for (const mode of allModes) {
+      const out = renderArt(shortSeq, 'protein', rect, { ...settings, mode }, `uid-${mode}`);
+      expect(out.playbackEntries.length).toBe(out.summary.plotted);
+      expect(out.playbackEntries.length).toBeGreaterThan(0);
+    }
   });
 });

@@ -1,10 +1,15 @@
 import type { ReactNode } from 'react';
 import type { ArtSettings, Rect, SequenceType } from '../types';
+import type { PlaybackEntry } from '../sonification/playbackMap';
+import { buildCelticKnotModel, renderCelticKnot } from './celticKnot';
+import { buildChordProjectionModel, renderChordProjection } from './chordProjection';
 import { buildGlyphGridModel, renderGlyphGrid } from './glyphGrid';
 import { buildHexWeaveModel, renderHexWeaveModel } from './hexWeave';
+import { buildHilbertLabyrinthModel, renderHilbertLabyrinth } from './hilbertLabyrinth';
 import { buildRadialBloomModel, renderRadialBloom } from './radialBloom';
 import { buildRibbonModel, renderRibbonModel } from './ribbonStripes';
 import { buildTruchetModel, renderTruchetModel } from './truchetTiles';
+import { buildVoronoiModel, renderVoronoiCells } from './voronoiCells';
 import { buildWangMazeModel, renderWangMaze } from './wangMaze';
 
 export interface RenderSummary {
@@ -16,6 +21,11 @@ export interface RenderSummary {
 export interface RenderOutput {
   nodes: ReactNode;
   summary: RenderSummary;
+  playbackEntries: PlaybackEntry[];
+}
+
+function warningForStep(step: number): string | undefined {
+  return step > 1 ? `Showing every ${step}th symbol for readability.` : undefined;
 }
 
 export function renderArt(
@@ -32,8 +42,15 @@ export function renderArt(
       summary: {
         plotted: model.cells.length,
         total: model.totalLength,
-        warning: model.step > 1 ? `Showing every ${model.step}th symbol for readability.` : undefined,
+        warning: warningForStep(model.step),
       },
+      playbackEntries: model.cells.map((c) => ({
+        seqIndex: c.index,
+        residue: c.residue,
+        cx: c.x,
+        cy: c.y,
+        size: c.size,
+      })),
     };
   }
 
@@ -44,8 +61,15 @@ export function renderArt(
       summary: {
         plotted: model.segments.length,
         total: model.totalLength,
-        warning: model.step > 1 ? `Showing every ${model.step}th symbol for readability.` : undefined,
+        warning: warningForStep(model.step),
       },
+      playbackEntries: model.segments.map((s) => ({
+        seqIndex: s.index,
+        residue: s.residue,
+        cx: s.x + s.width * 0.5,
+        cy: s.y + s.height * 0.5,
+        size: Math.min(s.width, s.height),
+      })),
     };
   }
 
@@ -56,8 +80,15 @@ export function renderArt(
       summary: {
         plotted: model.wedges.length,
         total: model.totalLength,
-        warning: model.step > 1 ? `Showing every ${model.step}th symbol for readability.` : undefined,
+        warning: warningForStep(model.step),
       },
+      playbackEntries: model.wedges.map((w) => ({
+        seqIndex: w.index,
+        residue: w.residue,
+        cx: w.cx,
+        cy: w.cy,
+        size: w.size,
+      })),
     };
   }
 
@@ -68,8 +99,15 @@ export function renderArt(
       summary: {
         plotted: model.tiles.length,
         total: model.totalLength,
-        warning: model.step > 1 ? `Showing every ${model.step}th symbol for readability.` : undefined,
+        warning: warningForStep(model.step),
       },
+      playbackEntries: model.tiles.map((t) => ({
+        seqIndex: t.index,
+        residue: t.residue,
+        cx: t.x + t.size * 0.5,
+        cy: t.y + t.size * 0.5,
+        size: t.size,
+      })),
     };
   }
 
@@ -80,8 +118,91 @@ export function renderArt(
       summary: {
         plotted: model.cells.length,
         total: model.totalLength,
-        warning: model.step > 1 ? `Showing every ${model.step}th symbol for readability.` : undefined,
+        warning: warningForStep(model.step),
       },
+      playbackEntries: model.cells.map((c) => ({
+        seqIndex: c.index,
+        residue: c.residue,
+        cx: c.cx,
+        cy: c.cy,
+        size: c.radius * 2,
+      })),
+    };
+  }
+
+  if (settings.mode === 'hilbert_labyrinth') {
+    const model = buildHilbertLabyrinthModel(sequence, rect, settings, sequenceType);
+    return {
+      nodes: <>{renderHilbertLabyrinth(model, settings)}</>,
+      summary: {
+        plotted: model.nodes.length,
+        total: model.totalLength,
+        warning: warningForStep(model.step),
+      },
+      playbackEntries: model.nodes.map((n) => ({
+        seqIndex: n.index,
+        residue: n.residue,
+        cx: n.x,
+        cy: n.y,
+        size: n.size,
+      })),
+    };
+  }
+
+  if (settings.mode === 'celtic_knot') {
+    const model = buildCelticKnotModel(sequence, rect, settings, sequenceType);
+    return {
+      nodes: <>{renderCelticKnot(model, settings)}</>,
+      summary: {
+        plotted: model.tiles.length,
+        total: model.totalLength,
+        warning: warningForStep(model.step),
+      },
+      playbackEntries: model.tiles.map((t) => ({
+        seqIndex: t.index,
+        residue: t.residue,
+        cx: t.x + t.size * 0.5,
+        cy: t.y + t.size * 0.5,
+        size: t.size,
+      })),
+    };
+  }
+
+  if (settings.mode === 'voronoi_cells') {
+    const model = buildVoronoiModel(sequence, rect, settings, sequenceType);
+    return {
+      nodes: <>{renderVoronoiCells(model, settings)}</>,
+      summary: {
+        plotted: model.cells.length,
+        total: model.totalLength,
+        warning: warningForStep(model.step),
+      },
+      playbackEntries: model.cells.map((c) => ({
+        seqIndex: c.index,
+        residue: c.residue,
+        cx: c.cx,
+        cy: c.cy,
+        size: c.approxRadius * 1.8,
+      })),
+    };
+  }
+
+  if (settings.mode === 'chord_projection') {
+    const model = buildChordProjectionModel(sequence, rect, settings, sequenceType);
+    return {
+      nodes: <>{renderChordProjection(model, settings)}</>,
+      summary: {
+        plotted: model.nodes.length,
+        total: model.totalLength,
+        warning: warningForStep(model.step),
+      },
+      playbackEntries: model.nodes.map((n) => ({
+        seqIndex: n.index,
+        residue: n.residue,
+        cx: n.x,
+        cy: n.y,
+        size: Math.max(16, n.size),
+      })),
     };
   }
 
@@ -91,7 +212,14 @@ export function renderArt(
     summary: {
       plotted: model.tiles.length,
       total: model.totalLength,
-      warning: model.step > 1 ? `Showing every ${model.step}th symbol for readability.` : undefined,
+      warning: warningForStep(model.step),
     },
+    playbackEntries: model.tiles.map((t) => ({
+      seqIndex: t.index,
+      residue: t.residue,
+      cx: t.x + t.size * 0.5,
+      cy: t.y + t.size * 0.5,
+      size: t.size,
+    })),
   };
 }

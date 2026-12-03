@@ -1,9 +1,13 @@
 import type { ArtSettings, Rect, SequenceType } from '../types';
+import { buildCelticKnotModel } from '../renderers/celticKnot';
+import { buildChordProjectionModel } from '../renderers/chordProjection';
 import { buildGlyphGridModel } from '../renderers/glyphGrid';
-import { buildRibbonModel } from '../renderers/ribbonStripes';
-import { buildRadialBloomModel } from '../renderers/radialBloom';
-import { buildTruchetModel } from '../renderers/truchetTiles';
 import { buildHexWeaveModel } from '../renderers/hexWeave';
+import { buildHilbertLabyrinthModel } from '../renderers/hilbertLabyrinth';
+import { buildRadialBloomModel } from '../renderers/radialBloom';
+import { buildRibbonModel } from '../renderers/ribbonStripes';
+import { buildTruchetModel } from '../renderers/truchetTiles';
+import { buildVoronoiModel } from '../renderers/voronoiCells';
 import { buildWangMazeModel } from '../renderers/wangMaze';
 
 export interface PlaybackEntry {
@@ -77,7 +81,50 @@ export function buildPlaybackMap(
     }));
   }
 
-  // wang_maze
+  if (mode === 'hilbert_labyrinth') {
+    const model = buildHilbertLabyrinthModel(sequence, rect, settings, sequenceType);
+    return model.nodes.map((n) => ({
+      seqIndex: n.index,
+      residue: n.residue,
+      cx: n.x,
+      cy: n.y,
+      size: n.size,
+    }));
+  }
+
+  if (mode === 'celtic_knot') {
+    const model = buildCelticKnotModel(sequence, rect, settings, sequenceType);
+    return model.tiles.map((t) => ({
+      seqIndex: t.index,
+      residue: t.residue,
+      cx: t.x + t.size * 0.5,
+      cy: t.y + t.size * 0.5,
+      size: t.size,
+    }));
+  }
+
+  if (mode === 'voronoi_cells') {
+    const model = buildVoronoiModel(sequence, rect, settings, sequenceType);
+    return model.cells.map((c) => ({
+      seqIndex: c.index,
+      residue: c.residue,
+      cx: c.cx,
+      cy: c.cy,
+      size: c.approxRadius * 1.8,
+    }));
+  }
+
+  if (mode === 'chord_projection') {
+    const model = buildChordProjectionModel(sequence, rect, settings, sequenceType);
+    return model.nodes.map((n) => ({
+      seqIndex: n.index,
+      residue: n.residue,
+      cx: n.x,
+      cy: n.y,
+      size: Math.max(16, n.size),
+    }));
+  }
+
   const model = buildWangMazeModel(sequence, rect, settings, sequenceType);
   return model.tiles.map((t) => ({
     seqIndex: t.index,
