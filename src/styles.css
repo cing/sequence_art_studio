@@ -1333,15 +1333,16 @@ h3 {
 .jukebox-dock {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: 20px;
   z-index: 20;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
+  width: max-content;
   max-width: calc(100vw - 32px);
-  padding: 8px 12px;
+  padding: 7px 10px;
   border-radius: 8px;
   border: 1px solid rgba(244, 241, 234, 0.16);
   background: rgba(10, 13, 21, 0.84);
@@ -1353,7 +1354,7 @@ h3 {
 }
 
 .jukebox-plaque.lifted {
-  bottom: 112px;
+  bottom: 128px;
 }
 
 .jukebox-dock.visible {
