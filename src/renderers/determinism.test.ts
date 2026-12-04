@@ -268,6 +268,50 @@ describe('renderer determinism', () => {
     expect(tightMean).toBeGreaterThan(looseMean);
   });
 
+  it('glyph grid defaults to uniform shapes with airy breathing room and supports varied-shape toggle', () => {
+    const seq = 'ACDEFGHIKLMNPQRSTVWY';
+    const uniformModel = buildGlyphGridModel(seq, rect, { ...settings, spacing: 1, scale: 1, jitter: 0 }, 'protein');
+    const uniformShapes = new Set(uniformModel.cells.map((c) => c.shape));
+    expect(uniformShapes.size).toBe(1);
+    expect(uniformShapes.has('circle')).toBe(true);
+
+    // Comfortable gallery breathing room: glyphs stay well below slot width at default spacing = 1
+    const slot = Math.min(rect.width / uniformModel.columns, rect.height / uniformModel.rows);
+    expect(uniformModel.cells[0].size).toBeLessThan(slot * 0.72);
+    expect(uniformModel.cells[0].size).toBeGreaterThan(slot * 0.45);
+
+    const variedModel = buildGlyphGridModel(
+      seq,
+      rect,
+      { ...settings, glyphGrid: { uniformShape: false, shape: 'circle' } },
+      'protein',
+    );
+    const variedShapes = new Set(variedModel.cells.map((c) => c.shape));
+    expect(variedShapes.size).toBeGreaterThan(1);
+  });
+
+  it('truchet mosaic touches seamlessly by default at spacing <= 1 and opens gaps above 1', () => {
+    const touching = buildTruchetModel(
+      proteinSequence,
+      rect,
+      { ...settings, mode: 'truchet_tiles', spacing: 1 },
+      'protein',
+    );
+    expect(touching.touching).toBe(true);
+    const dxTouching = touching.tiles[1].x - touching.tiles[0].x;
+    expect(Math.abs(dxTouching - touching.tiles[0].size)).toBeLessThan(0.01);
+
+    const gapped = buildTruchetModel(
+      proteinSequence,
+      rect,
+      { ...settings, mode: 'truchet_tiles', spacing: 1.5 },
+      'protein',
+    );
+    expect(gapped.touching).toBe(false);
+    const dxGapped = gapped.tiles[1].x - gapped.tiles[0].x;
+    expect(dxGapped).toBeGreaterThan(gapped.tiles[0].size + 0.5);
+  });
+
   it('glyph grid density changes column density', () => {
     const low = buildGlyphGridModel(proteinSequence, rect, { ...settings, density: 0.6 }, 'protein');
     const high = buildGlyphGridModel(proteinSequence, rect, { ...settings, density: 1.6 }, 'protein');

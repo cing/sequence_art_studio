@@ -262,12 +262,15 @@ export function renderHexWeaveModel(model: HexWeaveModel, settings: ArtSettings)
     ),
     (
       <g key="hex-weave">
-        {model.cells.map((cell) => {
+        {model.cells.map((cell, idx) => {
           const segments = textureSegments(cell);
           const gradientId = `hex-weave-gradient-${cell.index}`;
           const points = hexPoints(cell.cx, cell.cy, cell.radius);
+          const row = Math.floor(idx / Math.max(1, model.columns));
+          const col = idx % Math.max(1, model.columns);
+          const phase = (row + col) % 8;
           return (
-            <g key={`hex-cell-${cell.index}`}>
+            <g key={`hex-cell-${cell.index}`} className={`k-cell k-p${phase}`}>
               <polygon
                 points={points}
                 fill={`url(#${gradientId})`}

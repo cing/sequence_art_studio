@@ -1528,6 +1528,196 @@ h3 {
 }
 
 /* =========================================================
+   JUKEBOX TV LIVING KINETIC MOTION (Mode-Specific Ambient Animation)
+   GPU-composited per-cell & whole-canvas motion scoped strictly to TV mode.
+   ========================================================= */
+
+.tv-kinetic .tv-kinetic-world {
+  transform-box: view-box;
+  transform-origin: center;
+}
+
+.tv-kinetic .k-cell {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+/* Staggered 8-phase wave offsets synced to musical tempo (--kinetic-dur = 2 bars) */
+.tv-kinetic .k-p0 { animation-delay: calc(var(--kinetic-dur, 5s) * -0.00); }
+.tv-kinetic .k-p1 { animation-delay: calc(var(--kinetic-dur, 5s) * -0.125); }
+.tv-kinetic .k-p2 { animation-delay: calc(var(--kinetic-dur, 5s) * -0.25); }
+.tv-kinetic .k-p3 { animation-delay: calc(var(--kinetic-dur, 5s) * -0.375); }
+.tv-kinetic .k-p4 { animation-delay: calc(var(--kinetic-dur, 5s) * -0.50); }
+.tv-kinetic .k-p5 { animation-delay: calc(var(--kinetic-dur, 5s) * -0.625); }
+.tv-kinetic .k-p6 { animation-delay: calc(var(--kinetic-dur, 5s) * -0.75); }
+.tv-kinetic .k-p7 { animation-delay: calc(var(--kinetic-dur, 5s) * -0.875); }
+
+/* 1. Ribbon Bands: living undulating tapestry waves */
+@keyframes kineticRibbonWave {
+  0%, 100% {
+    transform: translate3d(-10px, -3.5px, 0) scaleY(0.95);
+  }
+  50% {
+    transform: translate3d(10px, 3.5px, 0) scaleY(1.06);
+  }
+}
+
+.tv-kinetic-ribbon_stripes .k-cell {
+  animation: kineticRibbonWave var(--kinetic-dur, 5s) ease-in-out infinite;
+}
+
+/* 2. Hex Weave: kinetic rotating & breathing honeycomb */
+@keyframes kineticHexTurn {
+  0%, 100% {
+    transform: rotate(-8deg) scale(0.95);
+  }
+  50% {
+    transform: rotate(8deg) scale(1.02);
+  }
+}
+
+.tv-kinetic-hex_weave .k-cell {
+  animation: kineticHexTurn calc(var(--kinetic-dur, 5s) * 1.4) ease-in-out infinite;
+}
+
+/* 3. Glyph Matrix: breathing, turning specimen waves */
+@keyframes kineticGlyphBreathe {
+  0%, 100% {
+    transform: scale(0.9) rotate(-9deg);
+    opacity: 0.84;
+  }
+  50% {
+    transform: scale(1.08) rotate(9deg);
+    opacity: 1;
+  }
+}
+
+.tv-kinetic-glyph_grid .k-cell {
+  animation: kineticGlyphBreathe calc(var(--kinetic-dur, 5s) * 1.15) ease-in-out infinite;
+}
+
+/* 4. Radial Bloom: slow revolving celestial mandala + petal shimmer */
+@keyframes kineticMandalaSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kineticPetalShimmer {
+  0%, 100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.tv-kinetic-radial_bloom .tv-kinetic-world {
+  animation: kineticMandalaSpin 110s linear infinite;
+}
+
+.tv-kinetic-radial_bloom .k-cell {
+  animation: kineticPetalShimmer var(--kinetic-dur, 5s) ease-in-out infinite;
+}
+
+/* 5. Contact Chords: subtle astrolabe sway + living 3D chord shimmer */
+@keyframes kineticAstrolabeDrift {
+  0%, 100% {
+    transform: rotate(-3.5deg) scale(0.99);
+  }
+  50% {
+    transform: rotate(3.5deg) scale(1.012);
+  }
+}
+
+@keyframes kineticChordPulse {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.tv-kinetic-chord_projection .tv-kinetic-world {
+  animation: kineticAstrolabeDrift calc(var(--kinetic-dur, 5s) * 4) ease-in-out infinite;
+}
+
+.tv-kinetic-chord_projection .k-cell {
+  animation: kineticChordPulse calc(var(--kinetic-dur, 5s) * 1.2) ease-in-out infinite;
+}
+
+/* 6. Voronoi Glass: cathedral stained-glass sunlight breathing */
+@keyframes kineticGlassBreathe {
+  0%, 100% {
+    transform: scale(0.985);
+    opacity: 0.86;
+  }
+  50% {
+    transform: scale(1.014);
+    opacity: 1;
+  }
+}
+
+.tv-kinetic-voronoi_cells .k-cell {
+  animation: kineticGlassBreathe calc(var(--kinetic-dur, 5s) * 1.3) ease-in-out infinite;
+}
+
+/* 7. Celtic Knotwork: cascading luminous weave shimmer */
+@keyframes kineticWeaveShimmer {
+  0%, 100% {
+    opacity: 0.8;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.tv-kinetic-celtic_knot .k-cell {
+  animation: kineticWeaveShimmer calc(var(--kinetic-dur, 5s) * 1.1) ease-in-out infinite;
+}
+
+/* 8. Hilbert Labyrinth: traveling energy pulse flowing along the snake */
+@keyframes kineticSnakePulse {
+  0%, 100% {
+    opacity: 0.76;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.tv-kinetic-hilbert_labyrinth .k-cell {
+  animation: kineticSnakePulse var(--kinetic-dur, 5s) ease-in-out infinite;
+}
+
+/* 9 & 10. Truchet Mosaic & Wang Tiles: seamless cascading surface shimmer (zero seam distortion) */
+@keyframes kineticTileShimmer {
+  0%, 100% {
+    opacity: 0.84;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.tv-kinetic-truchet_tiles .k-cell,
+.tv-kinetic-wang_maze .k-cell {
+  animation: kineticTileShimmer calc(var(--kinetic-dur, 5s) * 1.2) ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-kinetic .tv-kinetic-world,
+  .tv-kinetic .k-cell {
+    animation: none !important;
+  }
+}
+
+/* =========================================================
    RESPONSIVE FALLBACK (Tablets & Mobile < 940px)
    ========================================================= */
 

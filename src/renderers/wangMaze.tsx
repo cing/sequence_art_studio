@@ -857,9 +857,12 @@ export function renderWangMaze(model: WangMazeModel, settings: ArtSettings): Rea
   return [
     (
       <g key="wang-tiles">
-        {model.tiles.map((tile) => {
+        {model.tiles.map((tile, idx) => {
           const cx = tile.x + tile.size * 0.5;
           const cy = tile.y + tile.size * 0.5;
+          const row = Math.floor(idx / Math.max(1, model.columns));
+          const col = idx % Math.max(1, model.columns);
+          const phaseClass = `k-cell k-p${(row + col) % 8}`;
           const primaryColor = states[tile.primaryState % states.length] ?? states[0];
           const secondaryColor = states[tile.secondaryState % states.length] ?? states[0];
 
@@ -870,7 +873,7 @@ export function renderWangMaze(model: WangMazeModel, settings: ArtSettings): Rea
             const wColor = states[tile.edgeCodes.w % states.length] ?? states[0];
 
             return (
-              <g key={`wang-tile-${tile.index}`}>
+              <g key={`wang-tile-${tile.index}`} className={phaseClass}>
                 <rect
                   x={tile.x}
                   y={tile.y}
@@ -906,7 +909,7 @@ export function renderWangMaze(model: WangMazeModel, settings: ArtSettings): Rea
           const polygons = getWangCornerMaskPolygons(tile.cornerMaskId);
 
           return (
-            <g key={`wang-tile-${tile.index}`}>
+            <g key={`wang-tile-${tile.index}`} className={phaseClass}>
               <rect
                 x={tile.x}
                 y={tile.y}

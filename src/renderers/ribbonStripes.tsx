@@ -101,43 +101,49 @@ export function renderRibbonModel(model: RibbonModel, rect: Rect, clipId: string
         </clipPath>
       </defs>
       <g clipPath={`url(#${clipId})`}>
-        {model.segments.map((segment) => {
+        {model.segments.map((segment, idx) => {
           const cx = segment.x + segment.width * 0.5;
           const cy = segment.y + segment.height * 0.5;
+          const perRow = Math.max(1, Math.ceil(model.segments.length / Math.max(1, model.rows)));
+          const row = Math.floor(idx / perRow);
+          const col = idx % perRow;
+          const phase = (row * 2 + Math.floor(col / 2)) % 8;
           const labelSize = clamp(
             Math.min(segment.width * 0.46, segment.height * 0.84) * labelSizeScale,
             4,
             28 * labelSizeScale,
           );
           return (
-            <g key={`ribbon-${segment.index}`} transform={`rotate(${segment.rotation} ${cx} ${cy})`}>
-              <rect
-                x={segment.x}
-                y={segment.y}
-                width={segment.width}
-                height={segment.height}
-                rx={segment.radius}
-                fill={segment.color}
-                fillOpacity={segment.opacity}
-                stroke="rgba(9, 10, 14, 0.10)"
-                strokeWidth={Math.max(0.3, segment.height * 0.045)}
-              />
-              {showGlyphText && segment.width > 6 && segment.height > 6 ? (
-                <text
-                  x={cx}
-                  y={cy + labelSize * 0.32}
-                  textAnchor="middle"
-                  fontSize={labelSize}
-                  fill={settings.glyphLabels.color}
-                  stroke="rgba(255, 255, 255, 0.78)"
-                  strokeWidth={Math.max(0.45, labelSize * 0.09)}
-                  paintOrder="stroke fill"
-                  fontFamily={labelFont}
-                  pointerEvents="none"
-                >
-                  {segment.residue.toUpperCase()}
-                </text>
-              ) : null}
+            <g key={`ribbon-${segment.index}`} className={`k-cell k-p${phase}`}>
+              <g transform={`rotate(${segment.rotation} ${cx} ${cy})`}>
+                <rect
+                  x={segment.x}
+                  y={segment.y}
+                  width={segment.width}
+                  height={segment.height}
+                  rx={segment.radius}
+                  fill={segment.color}
+                  fillOpacity={segment.opacity}
+                  stroke="rgba(9, 10, 14, 0.10)"
+                  strokeWidth={Math.max(0.3, segment.height * 0.045)}
+                />
+                {showGlyphText && segment.width > 6 && segment.height > 6 ? (
+                  <text
+                    x={cx}
+                    y={cy + labelSize * 0.32}
+                    textAnchor="middle"
+                    fontSize={labelSize}
+                    fill={settings.glyphLabels.color}
+                    stroke="rgba(255, 255, 255, 0.78)"
+                    strokeWidth={Math.max(0.45, labelSize * 0.09)}
+                    paintOrder="stroke fill"
+                    fontFamily={labelFont}
+                    pointerEvents="none"
+                  >
+                    {segment.residue.toUpperCase()}
+                  </text>
+                ) : null}
+              </g>
             </g>
           );
         })}

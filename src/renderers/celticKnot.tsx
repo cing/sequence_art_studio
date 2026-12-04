@@ -120,9 +120,10 @@ function renderStrand(
   casingWidth: number,
   casingColor: string,
   pinstripeColor: string,
+  phaseClass?: string,
 ): ReactNode {
   return (
-    <g key={key}>
+    <g key={key} className={phaseClass}>
       <path d={d} fill="none" stroke={casingColor} strokeWidth={casingWidth} strokeLinecap="butt" />
       <path d={d} fill="none" stroke={color} strokeWidth={ribbonWidth} strokeLinecap="butt" />
       <path
@@ -193,28 +194,30 @@ export function renderCelticKnot(model: CelticKnotModel, settings: ArtSettings):
       );
     }
 
+    const phaseClass = `k-cell k-p${(tile.row + tile.col) % 8}`;
+
     if (kind === 'cross_v_over') {
       const hPath = `M ${leftPt} L ${rightPt}`;
       const vPath = `M ${topPt} L ${bottomPt}`;
-      elements.push(renderStrand(`celtic-u-${tile.index}`, hPath, colorB, ribbonW, casingW, casingColor, pinB));
-      elements.push(renderStrand(`celtic-o-${tile.index}`, vPath, colorA, ribbonW, casingW, casingColor, pinA));
+      elements.push(renderStrand(`celtic-u-${tile.index}`, hPath, colorB, ribbonW, casingW, casingColor, pinB, phaseClass));
+      elements.push(renderStrand(`celtic-o-${tile.index}`, vPath, colorA, ribbonW, casingW, casingColor, pinA, phaseClass));
     } else if (kind === 'cross_h_over') {
       const vPath = `M ${topPt} L ${bottomPt}`;
       const hPath = `M ${leftPt} L ${rightPt}`;
-      elements.push(renderStrand(`celtic-u-${tile.index}`, vPath, colorB, ribbonW, casingW, casingColor, pinB));
-      elements.push(renderStrand(`celtic-o-${tile.index}`, hPath, colorA, ribbonW, casingW, casingColor, pinA));
+      elements.push(renderStrand(`celtic-u-${tile.index}`, vPath, colorB, ribbonW, casingW, casingColor, pinB, phaseClass));
+      elements.push(renderStrand(`celtic-o-${tile.index}`, hPath, colorA, ribbonW, casingW, casingColor, pinA, phaseClass));
     } else if (kind === 'arcs_tl_br') {
       const r = half.toFixed(2);
       const arc1 = `M ${topPt} L ${topExact} A ${r} ${r} 0 0 1 ${leftExact} L ${leftPt}`;
       const arc2 = `M ${bottomPt} L ${bottomExact} A ${r} ${r} 0 0 1 ${rightExact} L ${rightPt}`;
-      elements.push(renderStrand(`celtic-a1-${tile.index}`, arc1, colorA, ribbonW, casingW, casingColor, pinA));
-      elements.push(renderStrand(`celtic-a2-${tile.index}`, arc2, colorB, ribbonW, casingW, casingColor, pinB));
+      elements.push(renderStrand(`celtic-a1-${tile.index}`, arc1, colorA, ribbonW, casingW, casingColor, pinA, phaseClass));
+      elements.push(renderStrand(`celtic-a2-${tile.index}`, arc2, colorB, ribbonW, casingW, casingColor, pinB, phaseClass));
     } else {
       const r = half.toFixed(2);
       const arc1 = `M ${topPt} L ${topExact} A ${r} ${r} 0 0 0 ${rightExact} L ${rightPt}`;
       const arc2 = `M ${bottomPt} L ${bottomExact} A ${r} ${r} 0 0 0 ${leftExact} L ${leftPt}`;
-      elements.push(renderStrand(`celtic-b1-${tile.index}`, arc1, colorA, ribbonW, casingW, casingColor, pinA));
-      elements.push(renderStrand(`celtic-b2-${tile.index}`, arc2, colorB, ribbonW, casingW, casingColor, pinB));
+      elements.push(renderStrand(`celtic-b1-${tile.index}`, arc1, colorA, ribbonW, casingW, casingColor, pinA, phaseClass));
+      elements.push(renderStrand(`celtic-b2-${tile.index}`, arc2, colorB, ribbonW, casingW, casingColor, pinB, phaseClass));
     }
 
     if (showLabels) {

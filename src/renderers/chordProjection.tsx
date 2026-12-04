@@ -648,6 +648,7 @@ export function renderChordProjection(model: ChordProjectionModel, settings: Art
       elements.push(
         <path
           key={`helix-chord-${idx}`}
+          className={`k-cell k-p${idx % 8}`}
           d={`M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`}
           fill="none"
           stroke={chord.color}
@@ -708,6 +709,7 @@ export function renderChordProjection(model: ChordProjectionModel, settings: Art
     elements.push(
       <path
         key={`chord-arc-${idx}`}
+        className={`k-cell k-p${idx % 8}`}
         d={`M ${a.innerX.toFixed(1)} ${a.innerY.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${b.innerX.toFixed(1)} ${b.innerY.toFixed(1)}`}
         fill="none"
         stroke={chord.color}

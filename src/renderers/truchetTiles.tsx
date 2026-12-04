@@ -60,6 +60,7 @@ export interface TruchetModel {
   rows: number;
   step: number;
   totalLength: number;
+  touching: boolean;
 }
 
 function parseHexColor(text: string): { r: number; g: number; b: number } | null {
@@ -151,7 +152,7 @@ export function buildTruchetModel(
   const totalLength = sequence.length;
 
   if (!sampled.length) {
-    return { tiles: [], columns: 0, rows: 0, step: 1, totalLength };
+    return { tiles: [], columns: 0, rows: 0, step: 1, totalLength, touching: true };
   }
 
   const aspect = rect.width / rect.height;
@@ -164,7 +165,8 @@ export function buildTruchetModel(
 
   let tileSpan: number;
   let totalSlots = sampled.length;
-  let gapRatio = clamp((spacing - 0.55) / 1.15, 0, 1) * 0.1;
+  // Touching by default at spacing <= 1.0; increasing spacing > 1.0 opens optional tile gaps
+  let gapRatio = clamp((spacing - 1.0) / 0.7, 0, 1) * 0.12;
 
   if (settings.fullBleed) {
     tileSpan = Math.max(24, Math.max(rect.width / columns, rect.height / rows));
@@ -175,6 +177,8 @@ export function buildTruchetModel(
   } else {
     tileSpan = Math.min(rect.width / columns, rect.height / rows);
   }
+
+  const touching = gapRatio <= 0.0001;
 
   const gridWidth = tileSpan * columns;
   const gridHeight = tileSpan * rows;
@@ -235,6 +239,7 @@ export function buildTruchetModel(
     rows,
     step,
     totalLength,
+    touching,
   };
 }
 
@@ -308,10 +313,16 @@ export function renderTruchetModel(model: TruchetModel, settings: ArtSettings): 
   const labelSizeScale = clamp(settings.glyphLabels.sizeScale, 0.5, 2.2);
   const labelFont = resolveFontFamily(settings.glyphLabels.fontFamily);
 
+  const bleed = model.touching ? 0.65 : 0;
+
   return [
     (
       <g key="truchet-tiles">
-        {model.tiles.map((tile) => {
+        {model.tiles.map((tile, idx) => {
+          const row = Math.floor(idx / Math.max(1, model.columns));
+          const col = idx % Math.max(1, model.columns);
+          const phase = (row + col) % 8;
+          const phaseClass = `k-cell k-p${phase}`;
           const glyphLabel = showGlyphText && tile.size > 8 ? (
             <text
               x={tile.x + tile.size * 0.5}
@@ -330,36 +341,60 @@ export function renderTruchetModel(model: TruchetModel, settings: ArtSettings): 
           ) : null;
 
           if (tile.variant === 'quarter_arcs') {
-            return renderQuarterArcsTile(tile, glyphLabel);
+            return renderQuarterArcsTile(tile, glyphLabel, bleed, phaseClass);
           }
           if (tile.variant === 'quarter_arc_strokes') {
-            return renderQuarterArcStrokesTile(tile, glyphLabel);
+            return renderQuarterArcStrokesTile(tile, glyphLabel, bleed, phaseClass);
           }
           if (tile.variant === 'colored_arcs') {
-            return renderColoredArcsTile(tile, glyphLabel);
+            return renderColoredArcsTile(tile, glyphLabel, bleed, phaseClass);
           }
           if (tile.variant === 'diagonal_maze') {
-            return renderDiagonalMazeTile(tile, glyphLabel);
+            return renderDiagonalMazeTile(tile, glyphLabel, bleed, phaseClass);
           }
-          return renderDiagonalTile(tile, glyphLabel);
+          return renderDiagonalTile(tile, glyphLabel, bleed, phaseClass);
         })}
       </g>
     ),
   ];
 }
 
-function renderDiagonalTile(tile: TruchetTile, glyphLabel: ReactNode): ReactNode {
+function renderDiagonalTile(
+  tile: TruchetTile,
+  glyphLabel: ReactNode,
+  bleed: number,
+  phaseClass: string,
+): ReactNode {
   const tri = diagonalTriangles(tile);
-  // ╲ line: (x,y) → (x+s,y+s);  ╱ line: (x+s,y) → (x,y+s)
   const lineX1 = tri.isBackslash ? tile.x : tile.x + tile.size;
-  const lineY1 = tri.isBackslash ? tile.y : tile.y;
+  const lineY1 = tile.y;
   const lineX2 = tri.isBackslash ? tile.x + tile.size : tile.x;
   const lineY2 = tile.y + tile.size;
+  const seamStroke = bleed > 0 ? 0.85 : 0;
 
   return (
-    <g key={`truchet-${tile.index}`}>
-      <polygon points={tri.colored} fill={tile.primaryColor} />
-      <polygon points={tri.other} fill={tile.secondaryColor} />
+    <g key={`truchet-${tile.index}`} className={phaseClass}>
+      <rect
+        x={tile.x - bleed}
+        y={tile.y - bleed}
+        width={tile.size + bleed * 2}
+        height={tile.size + bleed * 2}
+        fill={tile.secondaryColor}
+      />
+      <polygon
+        points={tri.colored}
+        fill={tile.primaryColor}
+        stroke={seamStroke > 0 ? tile.primaryColor : 'none'}
+        strokeWidth={seamStroke}
+        strokeLinejoin="round"
+      />
+      <polygon
+        points={tri.other}
+        fill={tile.secondaryColor}
+        stroke={seamStroke > 0 ? tile.secondaryColor : 'none'}
+        strokeWidth={seamStroke}
+        strokeLinejoin="round"
+      />
       <line
         x1={lineX1}
         y1={lineY1}
@@ -374,12 +409,17 @@ function renderDiagonalTile(tile: TruchetTile, glyphLabel: ReactNode): ReactNode
   );
 }
 
-function renderQuarterArcsTile(tile: TruchetTile, glyphLabel: ReactNode): ReactNode {
+function renderQuarterArcsTile(
+  tile: TruchetTile,
+  glyphLabel: ReactNode,
+  bleed: number,
+  phaseClass: string,
+): ReactNode {
   const { x, y, size, primaryColor, secondaryColor } = tile;
   const r = size * 0.5;
   const sw = Math.max(1.2, size * 0.1);
+  const seamStroke = bleed > 0 ? 0.85 : 0;
 
-  // Midpoints of each side
   const midT = { x: x + r, y };
   const midB = { x: x + r, y: y + size };
   const midL = { x, y: y + r };
@@ -391,15 +431,11 @@ function renderQuarterArcsTile(tile: TruchetTile, glyphLabel: ReactNode): ReactN
   let fill2: string;
 
   if (tile.orientation === 'arc_a') {
-    // Arcs from mid-top→mid-left and mid-bottom→mid-right
-    // Top-left region: arc from midT to midL sweeping through the top-left corner
     fill1 = `M ${x.toFixed(3)} ${y.toFixed(3)} L ${midT.x.toFixed(3)} ${midT.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 0 ${midL.x.toFixed(3)} ${midL.y.toFixed(3)} Z`;
-    // Bottom-right region: arc from midB to midR sweeping through the bottom-right corner
     fill2 = `M ${(x + size).toFixed(3)} ${(y + size).toFixed(3)} L ${midB.x.toFixed(3)} ${midB.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 0 ${midR.x.toFixed(3)} ${midR.y.toFixed(3)} Z`;
     arc1 = `M ${midT.x.toFixed(3)} ${midT.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 0 ${midL.x.toFixed(3)} ${midL.y.toFixed(3)}`;
     arc2 = `M ${midB.x.toFixed(3)} ${midB.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 0 ${midR.x.toFixed(3)} ${midR.y.toFixed(3)}`;
   } else {
-    // Arcs from mid-top→mid-right and mid-bottom→mid-left
     fill1 = `M ${(x + size).toFixed(3)} ${y.toFixed(3)} L ${midT.x.toFixed(3)} ${midT.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 1 ${midR.x.toFixed(3)} ${midR.y.toFixed(3)} Z`;
     fill2 = `M ${x.toFixed(3)} ${(y + size).toFixed(3)} L ${midB.x.toFixed(3)} ${midB.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 1 ${midL.x.toFixed(3)} ${midL.y.toFixed(3)} Z`;
     arc1 = `M ${midT.x.toFixed(3)} ${midT.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 1 ${midR.x.toFixed(3)} ${midR.y.toFixed(3)}`;
@@ -407,18 +443,23 @@ function renderQuarterArcsTile(tile: TruchetTile, glyphLabel: ReactNode): ReactN
   }
 
   return (
-    <g key={`truchet-${tile.index}`}>
-      <rect x={x} y={y} width={size} height={size} fill={secondaryColor} />
-      <path d={fill1} fill={primaryColor} />
-      <path d={fill2} fill={primaryColor} />
-      <path d={arc1} fill="none" stroke={tile.accentColor} strokeOpacity={0.22} strokeWidth={sw * 0.4} />
-      <path d={arc2} fill="none" stroke={tile.accentColor} strokeOpacity={0.22} strokeWidth={sw * 0.4} />
+    <g key={`truchet-${tile.index}`} className={phaseClass}>
+      <rect x={x - bleed} y={y - bleed} width={size + bleed * 2} height={size + bleed * 2} fill={secondaryColor} />
+      <path d={fill1} fill={primaryColor} stroke={seamStroke > 0 ? primaryColor : 'none'} strokeWidth={seamStroke} strokeLinejoin="round" />
+      <path d={fill2} fill={primaryColor} stroke={seamStroke > 0 ? primaryColor : 'none'} strokeWidth={seamStroke} strokeLinejoin="round" />
+      <path d={arc1} fill="none" stroke={tile.accentColor} strokeOpacity={0.22} strokeWidth={sw * 0.4} strokeLinecap="round" />
+      <path d={arc2} fill="none" stroke={tile.accentColor} strokeOpacity={0.22} strokeWidth={sw * 0.4} strokeLinecap="round" />
       {glyphLabel}
     </g>
   );
 }
 
-function renderQuarterArcStrokesTile(tile: TruchetTile, glyphLabel: ReactNode): ReactNode {
+function renderQuarterArcStrokesTile(
+  tile: TruchetTile,
+  glyphLabel: ReactNode,
+  bleed: number,
+  phaseClass: string,
+): ReactNode {
   const { x, y, size, primaryColor, secondaryColor } = tile;
   const r = size * 0.5;
   const sw = Math.max(2, size * 0.18);
@@ -432,16 +473,16 @@ function renderQuarterArcStrokesTile(tile: TruchetTile, glyphLabel: ReactNode): 
   let arc2: string;
 
   if (tile.orientation === 'arc_a') {
-    arc1 = `M ${midT.x.toFixed(3)} ${midT.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 0 ${midL.x.toFixed(3)} ${midL.y.toFixed(3)}`;
-    arc2 = `M ${midB.x.toFixed(3)} ${midB.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 0 ${midR.x.toFixed(3)} ${midR.y.toFixed(3)}`;
+    arc1 = `M ${midT.x.toFixed(3)} ${(midT.y - bleed).toFixed(3)} L ${midT.x.toFixed(3)} ${midT.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 0 ${midL.x.toFixed(3)} ${midL.y.toFixed(3)} L ${(midL.x - bleed).toFixed(3)} ${midL.y.toFixed(3)}`;
+    arc2 = `M ${midB.x.toFixed(3)} ${(midB.y + bleed).toFixed(3)} L ${midB.x.toFixed(3)} ${midB.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 0 ${midR.x.toFixed(3)} ${midR.y.toFixed(3)} L ${(midR.x + bleed).toFixed(3)} ${midR.y.toFixed(3)}`;
   } else {
-    arc1 = `M ${midT.x.toFixed(3)} ${midT.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 1 ${midR.x.toFixed(3)} ${midR.y.toFixed(3)}`;
-    arc2 = `M ${midB.x.toFixed(3)} ${midB.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 1 ${midL.x.toFixed(3)} ${midL.y.toFixed(3)}`;
+    arc1 = `M ${midT.x.toFixed(3)} ${(midT.y - bleed).toFixed(3)} L ${midT.x.toFixed(3)} ${midT.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 1 ${midR.x.toFixed(3)} ${midR.y.toFixed(3)} L ${(midR.x + bleed).toFixed(3)} ${midR.y.toFixed(3)}`;
+    arc2 = `M ${midB.x.toFixed(3)} ${(midB.y + bleed).toFixed(3)} L ${midB.x.toFixed(3)} ${midB.y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 1 ${midL.x.toFixed(3)} ${midL.y.toFixed(3)} L ${(midL.x - bleed).toFixed(3)} ${midL.y.toFixed(3)}`;
   }
 
   return (
-    <g key={`truchet-${tile.index}`}>
-      <rect x={x} y={y} width={size} height={size} fill={secondaryColor} />
+    <g key={`truchet-${tile.index}`} className={phaseClass}>
+      <rect x={x - bleed} y={y - bleed} width={size + bleed * 2} height={size + bleed * 2} fill={secondaryColor} />
       <path d={arc1} fill="none" stroke={primaryColor} strokeWidth={sw} strokeLinecap="butt" />
       <path d={arc2} fill="none" stroke={primaryColor} strokeWidth={sw} strokeLinecap="butt" />
       {glyphLabel}
@@ -449,60 +490,64 @@ function renderQuarterArcStrokesTile(tile: TruchetTile, glyphLabel: ReactNode): 
   );
 }
 
-function renderColoredArcsTile(tile: TruchetTile, glyphLabel: ReactNode): ReactNode {
+function renderColoredArcsTile(
+  tile: TruchetTile,
+  glyphLabel: ReactNode,
+  bleed: number,
+  phaseClass: string,
+): ReactNode {
   const { x, y, size, primaryColor, secondaryColor } = tile;
   const r = size * 0.5;
+  const seamStroke = bleed > 0 ? 0.85 : 0;
 
   const bgColor = tile.invert ? primaryColor : secondaryColor;
   const fgColor = tile.invert ? secondaryColor : primaryColor;
 
-  // Two filled quarter-circle wedges at opposite corners, rotated by orientation
   let wedge1: string;
   let wedge2: string;
 
   if (tile.orientation === 'rot_0') {
-    // Wedges at top-left and bottom-right
     wedge1 = `M ${x.toFixed(3)} ${y.toFixed(3)} L ${(x + r).toFixed(3)} ${y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 1 ${x.toFixed(3)} ${(y + r).toFixed(3)} Z`;
     wedge2 = `M ${(x + size).toFixed(3)} ${(y + size).toFixed(3)} L ${(x + r).toFixed(3)} ${(y + size).toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 1 ${(x + size).toFixed(3)} ${(y + r).toFixed(3)} Z`;
   } else if (tile.orientation === 'rot_90') {
-    // Wedges at top-right and bottom-left
     wedge1 = `M ${(x + size).toFixed(3)} ${y.toFixed(3)} L ${(x + size).toFixed(3)} ${(y + r).toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 1 ${(x + r).toFixed(3)} ${y.toFixed(3)} Z`;
     wedge2 = `M ${x.toFixed(3)} ${(y + size).toFixed(3)} L ${x.toFixed(3)} ${(y + r).toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 1 ${(x + r).toFixed(3)} ${(y + size).toFixed(3)} Z`;
   } else if (tile.orientation === 'rot_180') {
-    // Wedges at bottom-right and top-left (reversed arc direction from rot_0)
     wedge1 = `M ${(x + size).toFixed(3)} ${(y + size).toFixed(3)} L ${(x + size).toFixed(3)} ${(y + r).toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 0 ${(x + r).toFixed(3)} ${(y + size).toFixed(3)} Z`;
     wedge2 = `M ${x.toFixed(3)} ${y.toFixed(3)} L ${x.toFixed(3)} ${(y + r).toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 0 ${(x + r).toFixed(3)} ${y.toFixed(3)} Z`;
   } else {
-    // rot_270: Wedges at bottom-left and top-right
     wedge1 = `M ${x.toFixed(3)} ${(y + size).toFixed(3)} L ${(x + r).toFixed(3)} ${(y + size).toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 0 ${x.toFixed(3)} ${(y + r).toFixed(3)} Z`;
     wedge2 = `M ${(x + size).toFixed(3)} ${y.toFixed(3)} L ${(x + r).toFixed(3)} ${y.toFixed(3)} A ${r.toFixed(3)} ${r.toFixed(3)} 0 0 0 ${(x + size).toFixed(3)} ${(y + r).toFixed(3)} Z`;
   }
 
   return (
-    <g key={`truchet-${tile.index}`}>
-      <rect x={x} y={y} width={size} height={size} fill={bgColor} />
-      <path d={wedge1} fill={fgColor} />
-      <path d={wedge2} fill={fgColor} />
+    <g key={`truchet-${tile.index}`} className={phaseClass}>
+      <rect x={x - bleed} y={y - bleed} width={size + bleed * 2} height={size + bleed * 2} fill={bgColor} />
+      <path d={wedge1} fill={fgColor} stroke={seamStroke > 0 ? fgColor : 'none'} strokeWidth={seamStroke} strokeLinejoin="round" />
+      <path d={wedge2} fill={fgColor} stroke={seamStroke > 0 ? fgColor : 'none'} strokeWidth={seamStroke} strokeLinejoin="round" />
       {glyphLabel}
     </g>
   );
 }
 
-function renderDiagonalMazeTile(tile: TruchetTile, glyphLabel: ReactNode): ReactNode {
+function renderDiagonalMazeTile(
+  tile: TruchetTile,
+  glyphLabel: ReactNode,
+  bleed: number,
+  phaseClass: string,
+): ReactNode {
   const { x, y, size, primaryColor, secondaryColor } = tile;
   const sw = Math.max(1.5, size * 0.18);
 
-  // line_a = ╲ backslash: top-left to bottom-right
-  // line_b = ╱ forward slash: top-right to bottom-left
   const isBackslash = tile.orientation === 'line_a';
-  const x1 = isBackslash ? x : x + size;
-  const y1 = y;
-  const x2 = isBackslash ? x + size : x;
-  const y2 = y + size;
+  const x1 = isBackslash ? x - bleed : x + size + bleed;
+  const y1 = y - bleed;
+  const x2 = isBackslash ? x + size + bleed : x - bleed;
+  const y2 = y + size + bleed;
 
   return (
-    <g key={`truchet-${tile.index}`}>
-      <rect x={x} y={y} width={size} height={size} fill={secondaryColor} />
+    <g key={`truchet-${tile.index}`} className={phaseClass}>
+      <rect x={x - bleed} y={y - bleed} width={size + bleed * 2} height={size + bleed * 2} fill={secondaryColor} />
       <line
         x1={x1}
         y1={y1}
@@ -510,7 +555,7 @@ function renderDiagonalMazeTile(tile: TruchetTile, glyphLabel: ReactNode): React
         y2={y2}
         stroke={primaryColor}
         strokeWidth={sw}
-        strokeLinecap="butt"
+        strokeLinecap="round"
       />
       {glyphLabel}
     </g>

@@ -258,53 +258,48 @@ export function renderVoronoiCells(model: VoronoiModel, settings: ArtSettings): 
   const showLabels = settings.glyphLabels.enabled;
   const labelFont = resolveFontFamily(settings.glyphLabels.fontFamily);
 
-  cells.forEach((cell) => {
+  cells.forEach((cell, idx) => {
     const polyStr = pointsToString(cell.polygon);
     const facetColor = mixHex(cell.color, darkCanvas ? '#ffffff' : '#fffdf8', darkCanvas ? 0.22 : 0.28);
+    const phase = idx % 8;
 
     elements.push(
-      <polygon
-        key={`vor-cell-${cell.index}`}
-        points={polyStr}
-        fill={cell.color}
-        stroke={groutStroke}
-        strokeWidth={groutW}
-        strokeLinejoin="round"
-      />,
-    );
-
-    if (opts.innerFacet && cell.approxRadius > 10) {
-      const inner = insetPolygon(cell.polygon, cell.cx, cell.cy, clamp(0.78 * settings.scale, 0.55, 0.88));
-      elements.push(
+      <g key={`vor-group-${cell.index}`} className={`k-cell k-p${phase}`}>
         <polygon
-          key={`vor-facet-${cell.index}`}
-          points={pointsToString(inner)}
-          fill={facetColor}
-          opacity={darkCanvas ? 0.22 : 0.26}
-          style={{ pointerEvents: 'none' }}
-        />,
-      );
-    }
-
-    if (showLabels && cell.approxRadius >= 13) {
-      const fontSize = clamp(cell.approxRadius * 0.58 * settings.glyphLabels.sizeScale, 8, 28);
-      elements.push(
-        <text
-          key={`vor-lbl-${cell.index}`}
-          x={cell.cx}
-          y={cell.cy}
-          textAnchor="middle"
-          dominantBaseline="central"
-          fill={contrastingTextColor(cell.color)}
-          fontFamily={labelFont}
-          fontSize={fontSize}
-          fontWeight={600}
-          style={{ pointerEvents: 'none' }}
-        >
-          {cell.residue}
-        </text>,
-      );
-    }
+          key={`vor-cell-${cell.index}`}
+          points={polyStr}
+          fill={cell.color}
+          stroke={groutStroke}
+          strokeWidth={groutW}
+          strokeLinejoin="round"
+        />
+        {opts.innerFacet && cell.approxRadius > 10 ? (
+          <polygon
+            key={`vor-facet-${cell.index}`}
+            points={pointsToString(insetPolygon(cell.polygon, cell.cx, cell.cy, clamp(0.78 * settings.scale, 0.55, 0.88)))}
+            fill={facetColor}
+            opacity={darkCanvas ? 0.22 : 0.26}
+            style={{ pointerEvents: 'none' }}
+          />
+        ) : null}
+        {showLabels && cell.approxRadius >= 13 ? (
+          <text
+            key={`vor-lbl-${cell.index}`}
+            x={cell.cx}
+            y={cell.cy}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill={contrastingTextColor(cell.color)}
+            fontFamily={labelFont}
+            fontSize={clamp(cell.approxRadius * 0.58 * settings.glyphLabels.sizeScale, 8, 28)}
+            fontWeight={600}
+            style={{ pointerEvents: 'none' }}
+          >
+            {cell.residue}
+          </text>
+        ) : null}
+      </g>,
+    );
   });
 
   return elements;

@@ -192,6 +192,10 @@ export function createDefaultArtSettings(): ArtSettings {
       distanceCutoff: 8.0,
       minSeqSep: 6,
     },
+    glyphGrid: {
+      uniformShape: true,
+      shape: 'circle',
+    },
     shader: 'risograph_light',
     shaderOverlay: true,
     transparentPlate: false,

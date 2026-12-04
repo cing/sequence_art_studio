@@ -332,6 +332,7 @@ export function renderHilbertLabyrinth(model: HilbertLabyrinthModel, settings: A
       elements.push(
         <path
           key={`hilbert-seg-${i}`}
+          className={`k-cell k-p${Math.floor(i / 2) % 8}`}
           d={d}
           fill="none"
           stroke={curr.color}
@@ -358,6 +359,7 @@ export function renderHilbertLabyrinth(model: HilbertLabyrinthModel, settings: A
       elements.push(
         <path
           key={`hilbert-seg-${i}`}
+          className={`k-cell k-p${Math.floor(i / 2) % 8}`}
           d={d}
           fill="none"
           stroke={curr.color}

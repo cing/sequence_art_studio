@@ -137,6 +137,7 @@ export function JukeboxTvMode({
 }: JukeboxTvModeProps) {
   const [controlsVisible, setControlsVisible] = useState(true);
   const [plaqueVisible, setPlaqueVisible] = useState(true);
+  const [kineticMotion, setKineticMotion] = useState(true);
   const [fadeKey, setFadeKey] = useState(0);
   const idleTimerRef = useRef<number | null>(null);
   const plaqueTimerRef = useRef<number | null>(null);
@@ -214,6 +215,9 @@ export function JukeboxTvMode({
 
   const isDarkScene = isDarkHex(artSettings.canvasBg);
   const activeMoodLabel = SONIFICATION_MOOD_OPTIONS.find((opt) => opt.id === mood)?.label ?? mood;
+  const effectiveBpm = liveBpm ?? (palette ? Math.round(getEffectiveMoodBpm(palette.bpm, mood)) : 96);
+  // Sync living ambient kinetic cycle duration cleanly to musical tempo (2 bars per breath wave)
+  const kineticCycleSec = Number((((60 / Math.max(60, effectiveBpm)) * 8)).toFixed(2));
 
   return (
     <div
@@ -236,8 +240,13 @@ export function JukeboxTvMode({
       />
 
       <div key={fadeKey} className={`jukebox-art-wrap${isFullBleed ? ' full-bleed' : ''}`}>
-        <div ref={svgFrameRef} className={`jukebox-svg-frame${isPlaying ? ' audio-live' : ''}`}>
+        <div
+          ref={svgFrameRef}
+          className={`jukebox-svg-frame${isPlaying ? ' audio-live' : ''}`}
+          style={{ '--kinetic-dur': `${kineticCycleSec}s` } as React.CSSProperties}
+        >
           <svg
+            className={kineticMotion ? `tv-kinetic tv-kinetic-${artSettings.mode}` : undefined}
             viewBox={`0 0 ${viewportWidth} ${viewportHeight}`}
             width="100%"
             height="100%"
@@ -247,18 +256,20 @@ export function JukeboxTvMode({
             aria-label={`${record.displayName ?? 'Sequence'} in ${getModeLabel(artSettings.mode)}`}
           >
             {renderSvgFinishDefs(artSettings.svgFinish, `${uid}-tv`)}
-            <g filter={filterId ? `url(#${filterId})` : undefined}>{renderResult.nodes}</g>
-            <SonificationHighlight
-              entry={currentEntry}
-              mode={artSettings.mode}
-              paletteColors={shaderColors}
-              codonEntries={codonEntries}
-              recentTrail={recentTrail}
-              strikeId={strikeId}
-              strikeDuration={strikeDuration}
-              drumHits={activeDrumHits}
-              darkCanvas={isDarkScene}
-            />
+            <g className="tv-kinetic-world">
+              <g filter={filterId ? `url(#${filterId})` : undefined}>{renderResult.nodes}</g>
+              <SonificationHighlight
+                entry={currentEntry}
+                mode={artSettings.mode}
+                paletteColors={shaderColors}
+                codonEntries={codonEntries}
+                recentTrail={recentTrail}
+                strikeId={strikeId}
+                strikeDuration={strikeDuration}
+                drumHits={activeDrumHits}
+                darkCanvas={isDarkScene}
+              />
+            </g>
           </svg>
           {artSettings.shaderOverlay !== false ? (
             <ShaderBackdrop
@@ -384,6 +395,15 @@ export function JukeboxTvMode({
             <option value={30}>Style / 30s</option>
             <option value={45}>Style / 45s</option>
           </select>
+
+          <button
+            type="button"
+            className={`tv-btn${kineticMotion ? ' active' : ''}`}
+            onClick={() => setKineticMotion((m) => !m)}
+            title="Toggle living ambient motion across the artwork glyphs"
+          >
+            {kineticMotion ? 'Motion On' : 'Still'}
+          </button>
 
           <button
             type="button"

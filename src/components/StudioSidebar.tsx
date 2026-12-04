@@ -738,6 +738,51 @@ export function StudioSidebar({
               </div>
             ) : null}
 
+            {artSettings.mode === 'glyph_grid' ? (
+              <div className="control-group">
+                <span className="group-label">Glyph Matrix</span>
+                <label className="check-item">
+                  <input
+                    type="checkbox"
+                    checked={!(artSettings.glyphGrid?.uniformShape ?? true)}
+                    onChange={(e) =>
+                      onUpdateArtSettings((c) => ({
+                        ...c,
+                        glyphGrid: {
+                          uniformShape: !e.target.checked,
+                          shape: c.glyphGrid?.shape ?? 'circle',
+                        },
+                      }))
+                    }
+                  />
+                  <span>Vary shapes by residue</span>
+                </label>
+                {(artSettings.glyphGrid?.uniformShape ?? true) ? (
+                  <label className="field">
+                    <span>Uniform Shape</span>
+                    <select
+                      value={artSettings.glyphGrid?.shape ?? 'circle'}
+                      onChange={(e) =>
+                        onUpdateArtSettings((c) => ({
+                          ...c,
+                          glyphGrid: {
+                            uniformShape: true,
+                            shape: e.target.value as ShapeKind,
+                          },
+                        }))
+                      }
+                    >
+                      {GLYPH_SHAPES.map((shape) => (
+                        <option key={shape} value={shape}>
+                          {SHAPE_SYMBOLS[shape]} {SHAPE_LABELS[shape]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+              </div>
+            ) : null}
+
             {artSettings.mode === 'wang_maze' ? (
               <div className="control-group">
                 <span className="group-label">Wang Tile Settings</span>

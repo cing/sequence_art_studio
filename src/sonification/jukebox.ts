@@ -4,6 +4,7 @@ import type {
   SequenceRecord,
   SequenceType,
   ShaderMode,
+  ShapeKind,
   SonificationMood,
   SvgFinishMode,
   TruchetVariant,
@@ -36,6 +37,8 @@ export interface JukeboxScene {
   hilbertRoundedCorners?: boolean;
   hilbertShowNodes?: boolean;
   celticRibbonWidth?: number;
+  glyphUniformShape?: boolean;
+  glyphShape?: ShapeKind;
   scale?: number;
   spacing?: number;
   density?: number;
@@ -208,6 +211,10 @@ export function applyJukeboxScene(
       weaveShadow: true,
       showWeaveGrid: false,
     },
+    glyphGrid: {
+      uniformShape: scene.glyphUniformShape ?? current.glyphGrid?.uniformShape ?? true,
+      shape: scene.glyphShape ?? current.glyphGrid?.shape ?? 'circle',
+    },
   };
 }
 
@@ -344,11 +351,13 @@ export function generateRemixScene(
   const hilbertWallOpacity = Number((0.14 + nextPrng(rng) * 0.42).toFixed(2));
   const hilbertShowNodes = nextPrng(rng) < 0.7;
   const celticRibbonWidth = Number((0.26 + nextPrng(rng) * 0.14).toFixed(2));
+  const glyphUniformShape = nextPrng(rng) < 0.72;
+  const glyphShape = pickFrom<ShapeKind>(['circle', 'hex', 'diamond', 'square', 'ring'], rng);
 
   const scale = Number((0.88 + nextPrng(rng) * 0.26).toFixed(2));
-  const spacing = Number((0.85 + nextPrng(rng) * 0.32).toFixed(2));
+  const spacing = mode === 'glyph_grid' ? Number((0.95 + nextPrng(rng) * 0.28).toFixed(2)) : Number((0.85 + nextPrng(rng) * 0.32).toFixed(2));
   const density = Number((0.82 + nextPrng(rng) * 0.44).toFixed(2));
-  const jitter = mode === 'glyph_grid' || mode === 'voronoi_cells' ? Number((nextPrng(rng) * 0.75).toFixed(2)) : 0;
+  const jitter = mode === 'voronoi_cells' ? Number((nextPrng(rng) * 0.75).toFixed(2)) : mode === 'glyph_grid' ? Number((nextPrng(rng) * 0.2).toFixed(2)) : 0;
 
   const variantTag =
     mode === 'truchet_tiles'
@@ -389,6 +398,8 @@ export function generateRemixScene(
     hilbertRoundedCorners,
     hilbertShowNodes,
     celticRibbonWidth,
+    glyphUniformShape,
+    glyphShape,
     scale,
     spacing,
     density,

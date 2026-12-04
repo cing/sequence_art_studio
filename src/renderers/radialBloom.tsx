@@ -190,9 +190,10 @@ export function buildRadialBloomModel(
 }
 
 export function renderRadialBloom(model: RadialBloomModel): ReactNode[] {
-  return model.wedges.map((wedge) => (
+  return model.wedges.map((wedge, idx) => (
     <path
       key={`bloom-${wedge.index}`}
+      className={`k-cell k-p${idx % 8}`}
       d={wedge.path}
       fill={wedge.color}
       fillOpacity={wedge.opacity}

@@ -131,6 +131,11 @@ export interface ChordSettings {
   minSeqSep?: number;
 }
 
+export interface GlyphGridSettings {
+  uniformShape: boolean;
+  shape: ShapeKind;
+}
+
 export interface ArtSettings {
   mode: ArtMode;
   proteinSchemeId: string;
@@ -151,6 +156,7 @@ export interface ArtSettings {
   celtic?: CelticSettings;
   voronoi?: VoronoiSettings;
   chord?: ChordSettings;
+  glyphGrid?: GlyphGridSettings;
   shader?: ShaderMode;
   shaderOverlay?: boolean;
   transparentPlate?: boolean;
